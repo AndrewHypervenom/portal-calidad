@@ -62,7 +62,7 @@ export const CAMPOS: Record<TipoDoc, CampoDoc[]> = {
     { id: 'desconocia', etiqueta: '¿Desconocía esta información?', opciones: ['Sí', 'No'], ayuda: 'Si responde “Sí”, la causa raíz sugerida es SABER.' },
     { id: 'supervisor', etiqueta: 'Supervisor de operaciones' },
     { id: 'supCalidad', etiqueta: 'Supervisor de calidad' },
-    { id: 'cc', etiqueta: 'C.C.' },
+    { id: 'cc', etiqueta: 'C.C. del colaborador' },
   ],
   carta: [
     { id: 'fecha', etiqueta: 'Fecha de implementación' },

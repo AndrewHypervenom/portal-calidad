@@ -40,6 +40,7 @@ export const NOMBRE_CATEGORIA: Record<CategoriaAlerta, string> = {
 const ORDEN_GRAVEDAD: Record<Gravedad, number> = { alta: 0, media: 1, baja: 2 }
 export const DIAS_CALIBRACION = 15
 const DIAS_FEEDBACK = 30
+const DIAS_AVISO_FIRMA = 3
 
 function enDias(d: number): string {
   if (d === 0) return 'hoy'
@@ -118,6 +119,24 @@ export function calcularAlertas(db: DB, derivados: Derivados, hoy: string, ahora
   const evPorId = new Map(db.evaluaciones.map((e) => [e.id, e]))
   for (const d of db.documentos) {
     if (d.anulado) continue
+
+
+    for (const firma of Object.values(d.firmas ?? {})) {
+      if (firma?.via !== 'enlace') continue
+      const hace = diasEntre(diaLocal(firma.fecha), hoy)
+      if (hace > DIAS_AVISO_FIRMA) continue
+      add({
+        id: `firma-enlace:${d.id}`,
+        gravedad: firma.comentario ? 'media' : 'baja',
+        categoria: 'firmas',
+        titulo: `${nombreCorto(d.agenteNombre)} firmó por enlace${firma.comentario ? ' y dejó un comentario' : ''}`,
+        detalle: `${NOMBRE_DOC[d.tipo]} ${d.folio}, ${enDias(-hace)}${firma.metodo === 'imagen' ? ' (imagen subida)' : ''}.${firma.comentario ? ` Comentario: "${firma.comentario.slice(0, 160)}"` : ''}`,
+        fecha: diaLocal(firma.fecha),
+        destino: { tipo: 'panel', panel: 'doc', id: d.id },
+        accion: 'Ver documento',
+      })
+    }
+
     const f = estadoFirmas(d)
     if (f.completo) continue
     const ev = evPorId.get(d.evaluacionId)

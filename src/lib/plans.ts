@@ -2,6 +2,11 @@ import type { Causa, DB, Documento, Evaluacion, RutaNivel, Semaforo, Seguimiento
 import { semaforoDe } from './scoring'
 import { diaLocal, diasEntre, sumarDias } from './dates'
 
+// Evaluaciones que cubre un documento (la principal + las de una carta consolidada)
+export function evaluacionesDeDoc(d: Documento): string[] {
+  return [d.evaluacionId, ...(d.evaluacionesExtra ?? [])]
+}
+
 export type EstadoPlan = 'pendiente' | 'verificacion' | 'vencido' | 'reincide' | 'cerrado' | 'historico'
 
 export const ETIQUETA_ESTADO: Record<EstadoPlan, string> = {
@@ -155,9 +160,11 @@ export function derivarPlanes(db: DB, hoy: string): Derivados {
   }
   const docsPorEval = new Map<string, Documento[]>()
   for (const d of db.documentos) {
-    const l = docsPorEval.get(d.evaluacionId)
-    if (l) l.push(d)
-    else docsPorEval.set(d.evaluacionId, [d])
+    for (const id of evaluacionesDeDoc(d)) {
+      const l = docsPorEval.get(id)
+      if (l) l.push(d)
+      else docsPorEval.set(id, [d])
+    }
   }
 
   const info = new Map<string, InfoEvaluacion>()

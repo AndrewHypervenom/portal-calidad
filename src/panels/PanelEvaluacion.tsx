@@ -5,7 +5,7 @@ import { useDb, store } from '../lib/store'
 import { abrirPanel, cerrarPanel, ir } from '../lib/router'
 import { bloquesDeCedula, cedulaPorId } from '../lib/catalog'
 import { calificarEvaluacion, semaforoDe, etiquetaResultado } from '../lib/scoring'
-import { derivarPlanes, fechaFeedback, limiteFeedback, tieneHallazgo } from '../lib/plans'
+import { derivarPlanes, evaluacionesDeDoc, fechaFeedback, limiteFeedback, tieneHallazgo } from '../lib/plans'
 import { historialDe } from '../lib/actividad'
 import { diaLocal, fechaHora, fechaLarga, fechaMedia, hoyIso } from '../lib/dates'
 import { duracion, pct } from '../lib/format'
@@ -35,7 +35,7 @@ export function PanelEvaluacion({ id, profundidad, arriba }: { id: string; profu
   const calif = calificarEvaluacion(ev, db.catalogo)
   const info = derivados.info.get(ev.id)
   const plan = derivados.planPorEval.get(ev.id)
-  const docs = db.documentos.filter((d) => d.evaluacionId === ev.id)
+  const docs = db.documentos.filter((d) => evaluacionesDeDoc(d).includes(ev.id))
   const bloques = bloquesDeCedula(db.catalogo, ev.cedulaId)
   const semaforo = semaforoDe(ev.puntaje, ev.critico, cfg)
   const agente = db.agentes.find((a) => a.id === ev.agenteId)

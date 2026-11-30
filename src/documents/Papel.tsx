@@ -21,7 +21,7 @@ function Encabezado({ titulo, subtitulo }: { titulo: string; subtitulo?: string 
   )
 }
 
-function Firma({ doc, id, etiqueta, nombre }: { doc: Documento; id: string; etiqueta: string; nombre?: string }) {
+function Firma({ doc, id, etiqueta, nombre, cc }: { doc: Documento; id: string; etiqueta: string; nombre?: string; cc?: string }) {
   const f = doc.firmas?.[id]
   return (
     <div className="evitar-corte flex flex-col items-center text-center">
@@ -29,6 +29,7 @@ function Firma({ doc, id, etiqueta, nombre }: { doc: Documento; id: string; etiq
       <div className={`w-[88%] ${linea}`} />
       <p className="mt-1 text-[8.5pt] font-semibold">{etiqueta}</p>
       <p className="text-[8.5pt]">{f?.nombre || nombre || ' '}</p>
+      {cc !== undefined && <p className="text-[8.5pt]">C.C. del colaborador: {cc.trim() || '____________'}</p>}
       {f && <p className="text-[7pt] text-black/50">Firmado {new Date(f.fecha).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
     </div>
   )
@@ -101,12 +102,11 @@ export function PapelRetro({ doc }: { doc: Documento }) {
         </div>
       </div>
       <div className="mt-6 grid grid-cols-2 gap-x-10 gap-y-4">
-        <Firma doc={doc} id="colaborador" etiqueta="Firma del Colaborador" nombre={c.agente} />
+        <Firma doc={doc} id="colaborador" etiqueta="Firma del Colaborador" nombre={c.agente} cc={c.cc ?? ''} />
         <Firma doc={doc} id="supOperaciones" etiqueta="Firma del Supervisor de Operaciones" nombre={c.supervisor} />
         <Firma doc={doc} id="analista" etiqueta="Firma del Analista de Calidad" nombre={c.auditor} />
         <Firma doc={doc} id="supCalidad" etiqueta="Firma del Supervisor de Calidad" nombre={c.supCalidad} />
       </div>
-      <p className="mt-3 text-[8.5pt]">C.C. {c.cc}</p>
     </Hoja>
   )
 }

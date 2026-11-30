@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import { aplicar, crearDbDesdeSeed, migrarDb } from '../shared/reducer.js'
-import type { DB, OpName } from './types'
+import type { DB, Documento, OpName } from './types'
 import { uid } from './format'
 import { cerrarSesion, tokenSesion } from './sesion'
+import { avisar } from '../components/feedback'
+import { abrirPanel } from './router'
+import { NOMBRE_DOC } from '../documents/reglas'
 
 export type Modo = 'servidor' | 'local'
 export type Conexion = 'conectando' | 'en-linea' | 'reconectando' | 'local'
@@ -29,6 +32,20 @@ const IDB_CLAVE = 'db'
 
 function conToken(init: RequestInit = {}): RequestInit {
   return { ...init, headers: { ...((init.headers as Record<string, string>) ?? {}), Authorization: `Bearer ${tokenSesion()}` } }
+}
+
+
+function avisarFirmaPorEnlace(m: MensajeOp) {
+  const por = String(m.por ?? '')
+  if (m.op !== 'documento.guardar' || !por.endsWith('(firma por enlace)')) return
+  const doc = m.payload as Documento
+  avisar({
+    tipo: 'exito',
+    titulo: 'Firma recibida por enlace',
+    texto: `${por.replace(' (firma por enlace)', '')} firmó ${NOMBRE_DOC[doc.tipo]} ${doc.folio}.`,
+    acciones: [{ etiqueta: 'Ver documento', onClick: () => abrirPanel('doc', doc.id) }],
+    duracion: 12000,
+  })
 }
 
 function idb(): Promise<IDBDatabase> {
@@ -128,7 +145,11 @@ class Store {
       this.set({ conexion: 'en-linea' })
       if (rev !== this.estado.db?.rev) void this.recargar()
     })
-    es.addEventListener('op', (e) => this.recibir(JSON.parse((e as MessageEvent).data)))
+    es.addEventListener('op', (e) => {
+      const m = JSON.parse((e as MessageEvent).data) as MensajeOp
+      this.recibir(m)
+      avisarFirmaPorEnlace(m)
+    })
     es.onerror = () => {
       if (!this.sondeo) this.set({ conexion: 'reconectando' })
     }
@@ -245,4 +266,3 @@ export function useDb(): DB {
   if (!db) throw new Error('Base de datos no cargada')
   return db
 }
-

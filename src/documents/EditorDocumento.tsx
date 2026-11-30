@@ -54,6 +54,8 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
       </Hoja>
     )
   const ev = db.evaluaciones.find((e) => e.id === doc.evaluacionId)
+  // Carta consolidada: folios de todas las evaluaciones que incluye
+  const incluidas = [doc.evaluacionId, ...(doc.evaluacionesExtra ?? [])].map((id) => db.evaluaciones.find((e) => e.id === id)?.folio ?? '').filter(Boolean)
   const firmas = estadoFirmas(doc)
   const bloqueado = firmas.firmadas > 0 || !!doc.anulado
   const faltan = doc.anulado ? [] : camposFaltantes({ ...doc, campos }, ev)
@@ -141,7 +143,7 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
       encabezado={
         <div className="min-w-0">
           <p className="truncate text-[12.5px] font-medium text-ink-2">
-            {doc.folio || 'Nuevo'} · {ev ? `${ev.folio} · ` : ''}
+            {doc.folio || 'Nuevo'} · {incluidas.length > 1 ? `${incluidas.length} evaluaciones (${incluidas.join(', ')}) · ` : ev ? `${ev.folio} · ` : ''}
             {doc.agenteNombre}
           </p>
           <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[17px] leading-tight font-semibold tracking-[-0.018em] sm:text-[19px]">

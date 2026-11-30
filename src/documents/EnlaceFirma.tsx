@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Copy, Link2, Mail, RefreshCw } from 'lucide-react'
+import { Copy, Link2, RefreshCw } from 'lucide-react'
 import type { Documento } from '../lib/types'
 import { useDb } from '../lib/store'
 import { avisar, confirmar } from '../components/feedback'
 import { Boton, Campo, Entrada, Insignia } from '../components/ui'
-import { ETIQUETA_ESTADO_ENLACE, abrirCorreo, crearEnlace, listarEnlaces, revocarEnlace, type EnlaceFirma as Enlace } from '../lib/firmas'
-import { NOMBRE_DOC } from './plantillas'
+import { ETIQUETA_ESTADO_ENLACE, crearEnlace, listarEnlaces, revocarEnlace, type EnlaceFirma as Enlace } from '../lib/firmas'
 
 const FIRMANTE_AGENTE = { retro: 'colaborador', carta: 'agente', acta: 'agente' } as const
 
@@ -13,7 +12,7 @@ const TONO = { activo: 'azul', firmado: 'verde', vencido: 'ambar', revocado: 'ne
 
 const fecha = (iso: string) => new Date(iso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })
 
-// Sección del editor: generar y seguir el enlace para que el agente firme sin iniciar sesión
+
 export function EnlaceFirma({ doc, bloqueadoPorCampos }: { doc: Documento; bloqueadoPorCampos: boolean }) {
   const db = useDb()
   const agente = db.agentes.find((a) => a.id === doc.agenteId)
@@ -29,22 +28,27 @@ export function EnlaceFirma({ doc, bloqueadoPorCampos }: { doc: Documento; bloqu
       .catch(() => setEnlaces([]))
   }, [doc.id])
 
-  // Se recarga cuando cambia el documento (por ejemplo, cuando el agente firma)
+
   useEffect(() => cargar(), [cargar, doc.actualizadoEn])
 
   if (doc.anulado) return null
 
   const activo = enlaces.find((e) => e.estado === 'activo')
-  const correoValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())
+
+  const correoValido = !correo.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())
 
   async function generar() {
     setTrabajando(true)
     try {
-      const { url, enlace } = await crearEnlace(doc.id, correo.trim())
+      const { url } = await crearEnlace(doc.id, correo.trim())
       setUltimaUrl(url)
       cargar()
-      abrirCorreo({ correo: correo.trim(), nombre: doc.agenteNombre, documento: NOMBRE_DOC[doc.tipo], folio: doc.folio, url, venceEn: enlace.venceEn })
-      avisar({ tipo: 'exito', titulo: 'Enlace generado', texto: 'Se abrió tu correo con el mensaje listo para enviar.' })
+      const copiado = await navigator.clipboard.writeText(url).then(() => true, () => false)
+      avisar({
+        tipo: 'exito',
+        titulo: 'Enlace generado',
+        texto: copiado ? 'Ya está copiado: pégalo en Teams o en un correo para el agente.' : 'Usa "Copiar enlace" y compártelo con el agente.',
+      })
     } catch (err) {
       avisar({ tipo: 'error', titulo: 'No se pudo generar el enlace', texto: err instanceof Error ? err.message : String(err) })
     } finally {
@@ -74,19 +78,19 @@ export function EnlaceFirma({ doc, bloqueadoPorCampos }: { doc: Documento; bloqu
           <p className="text-[13px] text-ink-2">El agente ya firmó este documento.</p>
         ) : (
           <>
-            <Campo etiqueta="Correo del agente" htmlFor="correo-agente" ayuda={agente?.correo ? undefined : 'Tip: el administrador puede guardarlo en Ajustes → Ejecutivos.'}>
+            <Campo etiqueta="Correo del agente (opcional)" htmlFor="correo-agente" ayuda="Solo queda como registro de a quién se le compartió el enlace.">
               <Entrada id="correo-agente" type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="nombre@positivosmais.com" />
             </Campo>
             <div className="flex flex-wrap gap-2">
               <Boton
                 tam="sm"
                 variante="primario"
-                icono={activo ? <RefreshCw className="size-4" /> : <Mail className="size-4" />}
+                icono={activo ? <RefreshCw className="size-4" /> : <Link2 className="size-4" />}
                 disabled={trabajando || !correoValido || bloqueadoPorCampos}
                 title={bloqueadoPorCampos ? 'Completa los campos marcados antes de enviar' : undefined}
                 onClick={() => void generar()}
               >
-                {activo ? 'Generar nuevo y enviar' : 'Generar enlace y enviar'}
+                {activo ? 'Generar nuevo enlace' : 'Generar enlace'}
               </Boton>
               {ultimaUrl && (
                 <Boton tam="sm" icono={<Copy className="size-4" />} onClick={() => void copiar()}>
@@ -94,7 +98,7 @@ export function EnlaceFirma({ doc, bloqueadoPorCampos }: { doc: Documento; bloqu
                 </Boton>
               )}
             </div>
-            <p className="text-[11.5px] text-ink-3">El enlace vence en 48 h y sirve una sola vez. Generar uno nuevo anula el anterior.</p>
+            <p className="text-[11.5px] text-ink-3">El enlace se copia automáticamente; compártelo con el agente por Teams o correo. Vence en 48 h, sirve una sola vez y generar uno nuevo anula el anterior. Cuando firme, te llegará un aviso en el portal.</p>
           </>
         )}
 

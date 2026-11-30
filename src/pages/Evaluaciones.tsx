@@ -5,6 +5,7 @@ import { useVista } from '../lib/vista'
 import { abrirPanel, ir, setParams, useRuta } from '../lib/router'
 import { cedulaPorId } from '../lib/catalog'
 import { semaforoDe } from '../lib/scoring'
+import { evaluacionesDeDoc } from '../lib/plans'
 import { fechaConDia, fechaCorta } from '../lib/dates'
 import { duracion, nombreCorto, normalizar, num, pct } from '../lib/format'
 import { exportarLibro, hojasEvaluaciones } from '../lib/excel'
@@ -61,7 +62,7 @@ export function Evaluaciones() {
   const semanas = [...new Set(evals.map((e) => e.semana))].sort()
   const docsPorEval = useMemo(() => {
     const m = new Map<string, number>()
-    for (const d of db.documentos) if (!d.anulado) m.set(d.evaluacionId, (m.get(d.evaluacionId) ?? 0) + 1)
+    for (const d of db.documentos) if (!d.anulado) for (const id of evaluacionesDeDoc(d)) m.set(id, (m.get(id) ?? 0) + 1)
     return m
   }, [db.documentos])
 
