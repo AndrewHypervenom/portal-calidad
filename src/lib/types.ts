@@ -71,7 +71,6 @@ export interface Agente {
   alias?: string[]
   idProvisional?: boolean
   supervisor?: string
-  correo?: string
   fechaIngreso?: string
   analistaId?: string
   dictamen?: Dictamen
