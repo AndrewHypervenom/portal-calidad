@@ -6,9 +6,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 const VIGENCIA_MS = 48 * 60 * 60 * 1000
 
 
-export const FIRMANTE_AGENTE = { retro: 'colaborador', carta: 'agente', acta: 'agente' }
-
-
 export function crearFirmas(dirDatos) {
   const archivo = path.join(dirDatos, 'enlaces-firma.json')
   let enlaces = fs.existsSync(archivo) ? JSON.parse(fs.readFileSync(archivo, 'utf8')) : []
@@ -33,16 +30,16 @@ export function crearFirmas(dirDatos) {
     estado,
 
 
-    crear({ documentoId, firmante, correo, por }) {
+    // Un enlace activo por firmante: generar uno nuevo para esa persona anula solo el suyo anterior
+    crear({ documentoId, firmante, por }) {
       const ahora = new Date().toISOString()
-      for (const e of enlaces) if (e.documentoId === documentoId && estado(e) === 'activo') e.revocadoEn = ahora
+      for (const e of enlaces) if (e.documentoId === documentoId && e.firmante === firmante && estado(e) === 'activo') e.revocadoEn = ahora
       const token = randomBytes(32).toString('base64url')
       const enlace = {
         id: randomUUID(),
         tokenHash: huella(token),
         documentoId,
         firmante,
-        correo,
         creadoPor: por,
         creadoEn: ahora,
         venceEn: new Date(Date.now() + VIGENCIA_MS).toISOString(),

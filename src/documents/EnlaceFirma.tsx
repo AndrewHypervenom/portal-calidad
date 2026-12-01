@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Copy, Link2, RefreshCw } from 'lucide-react'
 import type { Documento } from '../lib/types'
-import { useDb } from '../lib/store'
 import { avisar, confirmar } from '../components/feedback'
-import { Boton, Campo, Entrada, Insignia } from '../components/ui'
+import { Boton, Insignia } from '../components/ui'
 import { ETIQUETA_ESTADO_ENLACE, crearEnlace, listarEnlaces, revocarEnlace, type EnlaceFirma as Enlace } from '../lib/firmas'
 
 const FIRMANTE_AGENTE = { retro: 'colaborador', carta: 'agente', acta: 'agente' } as const
@@ -14,10 +13,7 @@ const fecha = (iso: string) => new Date(iso).toLocaleString('es-CO', { dateStyle
 
 
 export function EnlaceFirma({ doc, bloqueadoPorCampos }: { doc: Documento; bloqueadoPorCampos: boolean }) {
-  const db = useDb()
-  const agente = db.agentes.find((a) => a.id === doc.agenteId)
   const yaFirmo = !!doc.firmas?.[FIRMANTE_AGENTE[doc.tipo]]
-  const [correo, setCorreo] = useState(agente?.correo ?? '')
   const [enlaces, setEnlaces] = useState<Enlace[]>([])
   const [ultimaUrl, setUltimaUrl] = useState<string | null>(null)
   const [trabajando, setTrabajando] = useState(false)
@@ -35,12 +31,10 @@ export function EnlaceFirma({ doc, bloqueadoPorCampos }: { doc: Documento; bloqu
 
   const activo = enlaces.find((e) => e.estado === 'activo')
 
-  const correoValido = !correo.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())
-
   async function generar() {
     setTrabajando(true)
     try {
-      const { url } = await crearEnlace(doc.id, correo.trim())
+      const { url } = await crearEnlace(doc.id, FIRMANTE_AGENTE[doc.tipo])
       setUltimaUrl(url)
       cargar()
       const copiado = await navigator.clipboard.writeText(url).then(() => true, () => false)
@@ -78,15 +72,12 @@ export function EnlaceFirma({ doc, bloqueadoPorCampos }: { doc: Documento; bloqu
           <p className="text-[13px] text-ink-2">El agente ya firmó este documento.</p>
         ) : (
           <>
-            <Campo etiqueta="Correo del agente (opcional)" htmlFor="correo-agente" ayuda="Solo queda como registro de a quién se le compartió el enlace.">
-              <Entrada id="correo-agente" type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="nombre@positivosmais.com" />
-            </Campo>
             <div className="flex flex-wrap gap-2">
               <Boton
                 tam="sm"
                 variante="primario"
                 icono={activo ? <RefreshCw className="size-4" /> : <Link2 className="size-4" />}
-                disabled={trabajando || !correoValido || bloqueadoPorCampos}
+                disabled={trabajando || bloqueadoPorCampos}
                 title={bloqueadoPorCampos ? 'Completa los campos marcados antes de enviar' : undefined}
                 onClick={() => void generar()}
               >
@@ -109,7 +100,7 @@ export function EnlaceFirma({ doc, bloqueadoPorCampos }: { doc: Documento; bloqu
                 <Link2 className="size-4 shrink-0 text-ink-3" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate">
-                    {e.correo || 'Sin correo'} · creado {fecha(e.creadoEn)} por {e.creadoPor}
+                    Creado {fecha(e.creadoEn)} por {e.creadoPor}
                   </p>
                   <p className="truncate text-ink-3">{e.usadoEn ? `Firmado ${fecha(e.usadoEn)}` : `Vence ${fecha(e.venceEn)}`}</p>
                 </div>

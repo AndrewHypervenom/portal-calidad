@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { aplicar, crearDbDesdeSeed, migrarDb } from '../src/shared/reducer.js'
 import { OPS_SOLO_ADMIN, tokenDe, verificar } from './auth.mjs'
-import { FIRMANTE_AGENTE, crearFirmas } from './firmas.mjs'
+import { crearFirmas } from './firmas.mjs'
+import { firmanteDe } from '../src/shared/firmantes.js'
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_CUERPO = 60 * 1024 * 1024
@@ -140,12 +141,13 @@ export function crearApi(opciones = {}) {
 
         if (req.method === 'POST') {
           const cuerpo = JSON.parse(await leerCuerpo(req))
-          const nombre = String(cuerpo.nombre || '').trim().slice(0, 120)
+          // El nombre lo define el documento (lo escribió el analista); el firmante no lo puede cambiar
+          const nombre = String(doc.campos?.[firmanteDe(doc.tipo, enlace.firmante)?.campoNombre] || '').trim().slice(0, 120)
           const img = String(cuerpo.img || '')
           const comentario = String(cuerpo.comentario || '').trim().slice(0, 1000)
           const metodo = cuerpo.metodo === 'imagen' ? 'imagen' : 'dibujo'
           if (!nombre || !img.startsWith('data:image/png;base64,') || img.length > 600_000) {
-            return json(res, 400, { error: 'Escribe tu nombre y dibuja tu firma.' })
+            return json(res, 400, { error: nombre ? 'Dibuja o sube tu firma.' : 'El documento no tiene tu nombre. Pide al área de Calidad que lo complete.' })
           }
           if (doc.firmas?.[enlace.firmante]) return json(res, 409, { error: 'Este documento ya tiene tu firma.' })
           const ahora = new Date().toISOString()
@@ -197,10 +199,14 @@ export function crearApi(opciones = {}) {
           const cuerpo = JSON.parse(await leerCuerpo(req))
           const doc = db.documentos.find((d) => d.id === cuerpo.documentoId)
           if (!doc || doc.anulado) return json(res, 404, { error: 'El documento no existe o está anulado.' })
-          const firmante = FIRMANTE_AGENTE[doc.tipo]
-          if (doc.firmas?.[firmante]) return json(res, 409, { error: 'El agente ya firmó este documento.' })
-          const correo = String(cuerpo.correo || '').trim().slice(0, 200)
-          return json(res, 200, firmas.crear({ documentoId: doc.id, firmante, correo, por: usuario.nombre }))
+          const firmante = firmanteDe(doc.tipo, String(cuerpo.firmante || ''))
+          if (!firmante) return json(res, 400, { error: 'Ese firmante no existe en este documento.' })
+          if (firmante.analista) return json(res, 400, { error: 'El analista de calidad firma con su firma guardada, no por enlace.' })
+          if (doc.firmas?.[firmante.id]) return json(res, 409, { error: `${firmante.corto} ya firmó este documento.` })
+          if (!String(doc.campos?.[firmante.campoNombre] || '').trim()) {
+            return json(res, 400, { error: `Escribe el nombre de ${firmante.corto.toLowerCase()} en el documento antes de generar su enlace.` })
+          }
+          return json(res, 200, firmas.crear({ documentoId: doc.id, firmante: firmante.id, por: usuario.nombre }))
         }
       }
       const mRevocar = /^\/api\/firmas\/enlaces\/([\w-]+)$/.exec(url.pathname)
