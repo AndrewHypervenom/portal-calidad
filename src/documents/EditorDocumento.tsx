@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, Ban, CheckCircle2, FileDown, Lock, PenLine, Printer, RotateCcw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Ban, FileDown, Lock, Printer, RotateCcw, Trash2 } from 'lucide-react'
 import type { Documento } from '../lib/types'
 import { useDb, store } from '../lib/store'
 import { abrirPanel, cerrarPanel } from '../lib/router'
 import { derivarPlanes } from '../lib/plans'
-import { fechaHora, hoyIso } from '../lib/dates'
+import { hoyIso } from '../lib/dates'
 import { historialDe } from '../lib/actividad'
 import { Hoja } from '../components/Hoja'
 import { avisar, confirmar } from '../components/feedback'
@@ -14,7 +14,7 @@ import { CAMPOS, FIRMANTES, NOMBRE_DOC, camposFaltantes, camposIniciales, estado
 import { Historial } from '../panels/comunes'
 import { Papel } from './Papel'
 import { PadFirma } from './PadFirma'
-import { EnlaceFirma } from './EnlaceFirma'
+import { FirmasDocumento } from './FirmasDocumento'
 import { descargarWord } from './word'
 
 export function EditorDocumento({ id, profundidad, arriba }: { id: string; profundidad: number; arriba: boolean }) {
@@ -54,7 +54,7 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
       </Hoja>
     )
   const ev = db.evaluaciones.find((e) => e.id === doc.evaluacionId)
-  // Carta consolidada: folios de todas las evaluaciones que incluye
+ 
   const incluidas = [doc.evaluacionId, ...(doc.evaluacionesExtra ?? [])].map((id) => db.evaluaciones.find((e) => e.id === id)?.folio ?? '').filter(Boolean)
   const firmas = estadoFirmas(doc)
   const bloqueado = firmas.firmadas > 0 || !!doc.anulado
@@ -84,14 +84,6 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
     setFirmando(null)
     const completo = FIRMANTES[doc.tipo].every((f) => firmasNuevas[f.id as keyof typeof firmasNuevas])
     avisar({ tipo: 'exito', titulo: completo ? 'Documento firmado por todos' : 'Firma guardada', texto: completo ? 'Quedó bloqueado como evidencia.' : `${Object.keys(firmasNuevas).length} de ${FIRMANTES[doc.tipo].length} firmas` })
-  }
-
-  const quitarFirma = async (firmanteId: string) => {
-    const ok = await confirmar({ titulo: 'Quitar esta firma', texto: 'Úsalo solo si la firma se capturó por error.', confirmar: 'Quitar', peligro: true })
-    if (!ok) return
-    const f = { ...(doc.firmas ?? {}) }
-    delete f[firmanteId]
-    await store.op('documento.guardar', { ...doc, campos, firmas: f })
   }
 
   const restablecer = async () => {
@@ -205,39 +197,7 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
             </div>
           )}
 
-          <section>
-            <h3 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-2 uppercase">Firmas</h3>
-            <div className="overflow-hidden rounded-[14px] bg-surface-2/70">
-              {FIRMANTES[doc.tipo].map((f) => {
-                const firma = doc.firmas?.[f.id]
-                return (
-                  <div key={f.id} className="flex items-center gap-3 border-t border-line px-3.5 py-2.5 first:border-t-0">
-                    {firma ? <CheckCircle2 className="size-5 shrink-0 text-good-ink" /> : <PenLine className="size-5 shrink-0 text-ink-3" />}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium">{f.etiqueta}</p>
-                      <p className="truncate text-[12px] text-ink-2">{firma ? `${firma.nombre} · ${fechaHora(firma.fecha)}${firma.via === 'enlace' ? ' · por enlace' : ''}${firma.metodo === 'imagen' ? ' (imagen subida)' : ''}` : campos[f.campoNombre] || 'Sin nombre'}</p>
-                      {firma?.comentario && <p className="mt-0.5 text-[12px] text-warn-ink">Comentario: {firma.comentario}</p>}
-                    </div>
-                    {firma ? (
-                      !doc.anulado &&
-                      !firmas.completo && (
-                        <button onClick={() => void quitarFirma(f.id)} className="text-[12px] font-medium text-ink-3 hover:text-bad-ink" title="Solo si la firma se capturó por error">
-                          Quitar
-                        </button>
-                      )
-                    ) : (
-                      <Boton tam="sm" variante="tinte" disabled={!!doc.anulado || faltan.length > 0} title={faltan.length ? 'Completa los campos marcados antes de firmar' : undefined} onClick={() => setFirmando(f.id)}>
-                        Firmar
-                      </Boton>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-            {doc.tipo === 'retro' && <p className="mt-1.5 text-[11.5px] text-ink-3">Al firmar el colaborador se registra el feedback y la acción del plan (niveles 1 y 2).</p>}
-          </section>
-
-          <EnlaceFirma doc={doc} bloqueadoPorCampos={faltan.length > 0} />
+          <FirmasDocumento doc={doc} campos={campos} faltanCampos={faltan.length > 0} onFirmarAnalista={setFirmando} />
 
           {doc.tipo === 'retro' && desconocia && plan && plan.seguimiento?.causa !== 'SABER' && (
             <button onClick={() => void store.op('seguimiento.actualizar', { evaluacionId: plan.id, causa: 'SABER' })} className="rounded-[14px] bg-accent-soft px-4 py-3 text-left text-[12.5px] font-medium text-accent-ink">

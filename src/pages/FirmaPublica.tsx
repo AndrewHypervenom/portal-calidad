@@ -123,6 +123,7 @@ export function FirmaPublica({ token }: { token: string }) {
                         key="dibujo"
                         etiqueta={firmanteActual?.etiqueta ?? 'Firma'}
                         nombreInicial={nombreSugerido}
+                        nombreFijo
                         onCancelar={() => setLeido(false)}
                         onGuardar={(nombre, img) => void firmar(nombre, img)}
                       />
@@ -131,6 +132,7 @@ export function FirmaPublica({ token }: { token: string }) {
                         key="imagen"
                         etiqueta={firmanteActual?.etiqueta ?? 'Firma'}
                         nombreInicial={nombreSugerido}
+                        nombreFijo
                         onCancelar={() => setLeido(false)}
                         onGuardar={(nombre, img) => void firmar(nombre, img)}
                       />

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Eraser, PenLine } from 'lucide-react'
 import { Boton, Campo, Entrada } from '../components/ui'
 
-export function PadFirma({ nombreInicial, etiqueta, onGuardar, onCancelar }: { nombreInicial: string; etiqueta: string; onGuardar: (nombre: string, png: string) => void; onCancelar: () => void }) {
+export function PadFirma({ nombreInicial, nombreFijo = false, etiqueta, onGuardar, onCancelar }: { nombreInicial: string; nombreFijo?: boolean; etiqueta: string; onGuardar: (nombre: string, png: string) => void; onCancelar: () => void }) {
   const lienzo = useRef<HTMLCanvasElement>(null)
   const [nombre, setNombre] = useState(nombreInicial)
   const [vacio, setVacio] = useState(true)
@@ -104,8 +104,8 @@ export function PadFirma({ nombreInicial, etiqueta, onGuardar, onCancelar }: { n
 
   return (
     <div className="flex flex-col gap-3">
-      <Campo etiqueta={`Nombre de quien firma · ${etiqueta}`}>
-        <Entrada value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre completo" />
+      <Campo etiqueta={`Nombre de quien firma · ${etiqueta}`} ayuda={nombreFijo ? 'Es el nombre registrado en el documento. Si no es correcto, avisa al área de Calidad antes de firmar.' : undefined}>
+        <Entrada value={nombre} readOnly={nombreFijo} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre completo" />
       </Campo>
       <div>
         <div className="mb-1.5 flex items-center justify-between">

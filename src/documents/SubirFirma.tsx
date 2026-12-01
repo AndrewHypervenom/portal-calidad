@@ -44,7 +44,7 @@ async function procesarFirma(archivo: File): Promise<string> {
       const i = (y * c.width + x) * 4
       const claro = Math.min(p[i], p[i + 1], p[i + 2])
       if (p[i + 3] < 20 || claro > UMBRAL_BLANCO) {
-        p[i + 3] = 0 // fondo → transparente
+        p[i + 3] = 0 
       } else {
        
         p[i] = p[i + 1] = p[i + 2] = Math.round(claro * 0.35)
@@ -75,7 +75,7 @@ async function procesarFirma(archivo: File): Promise<string> {
 }
 
 
-export function SubirFirma({ nombreInicial, etiqueta, onGuardar, onCancelar }: { nombreInicial: string; etiqueta: string; onGuardar: (nombre: string, png: string) => void; onCancelar: () => void }) {
+export function SubirFirma({ nombreInicial, nombreFijo = false, etiqueta, onGuardar, onCancelar }: { nombreInicial: string; nombreFijo?: boolean; etiqueta: string; onGuardar: (nombre: string, png: string) => void; onCancelar: () => void }) {
   const [nombre, setNombre] = useState(nombreInicial)
   const [png, setPng] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -105,8 +105,8 @@ export function SubirFirma({ nombreInicial, etiqueta, onGuardar, onCancelar }: {
 
   return (
     <div className="flex flex-col gap-3">
-      <Campo etiqueta={`Nombre de quien firma · ${etiqueta}`}>
-        <Entrada value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre completo" />
+      <Campo etiqueta={`Nombre de quien firma · ${etiqueta}`} ayuda={nombreFijo ? 'Es el nombre registrado en el documento. Si no es correcto, avisa al área de Calidad antes de firmar.' : undefined}>
+        <Entrada value={nombre} readOnly={nombreFijo} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre completo" />
       </Campo>
 
       <div>
