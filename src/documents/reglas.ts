@@ -1,4 +1,5 @@
 import type { Documento, Evaluacion, TipoDoc } from '../lib/types'
+import { FIRMANTES } from '../shared/firmantes.js'
 
 export const NOMBRE_DOC: Record<TipoDoc, string> = {
   retro: 'Formato de Retroalimentación',
@@ -8,32 +9,9 @@ export const NOMBRE_DOC: Record<TipoDoc, string> = {
 
 export const NOMBRE_DOC_CORTO: Record<TipoDoc, string> = { retro: 'Retro', carta: 'Carta', acta: 'Acta' }
 
-export interface Firmante {
-  id: string
-  etiqueta: string
-  campoNombre: string
-}
-
-export const FIRMANTES: Record<TipoDoc, Firmante[]> = {
-  retro: [
-    { id: 'colaborador', etiqueta: 'Firma del Colaborador', campoNombre: 'agente' },
-    { id: 'supOperaciones', etiqueta: 'Firma del Supervisor de Operaciones', campoNombre: 'supervisor' },
-    { id: 'analista', etiqueta: 'Firma del Analista de Calidad', campoNombre: 'auditor' },
-    { id: 'supCalidad', etiqueta: 'Firma del Supervisor de Calidad', campoNombre: 'supCalidad' },
-  ],
-  carta: [
-    { id: 'supervisor', etiqueta: 'Firma del Supervisor', campoNombre: 'supervisor' },
-    { id: 'analista', etiqueta: 'Firma del Analista de Calidad', campoNombre: 'analista' },
-    { id: 'agente', etiqueta: 'Firma del Asociado / Agente', campoNombre: 'asociado' },
-    { id: 'testigo', etiqueta: 'Testigo', campoNombre: 'testigo' },
-  ],
-  acta: [
-    { id: 'calidad', etiqueta: 'Área de calidad', campoNombre: 'analista' },
-    { id: 'supOperaciones', etiqueta: 'Supervisor de Operaciones', campoNombre: 'supervisor' },
-    { id: 'agente', etiqueta: 'Agente de Operaciones', campoNombre: 'agente' },
-    { id: 'talentoHumano', etiqueta: 'Talento Humano', campoNombre: 'talentoHumano' },
-  ],
-}
+// Los firmantes viven en src/shared/firmantes.js (los comparten el servidor y el reductor)
+export { FIRMANTES } from '../shared/firmantes.js'
+export type { Firmante } from '../shared/firmantes.js'
 
 export interface CampoDoc {
   id: string

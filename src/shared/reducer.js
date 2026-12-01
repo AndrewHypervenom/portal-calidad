@@ -1,23 +1,10 @@
+import { FIRMANTES, firmanteDe } from './firmantes.js'
+
 const PREFIJO_EVAL = { Inbound: 'INB', Monitoreo: 'MON' }
 const PREFIJO_DOC = { retro: 'RET', carta: 'CAR', acta: 'ACT' }
 const MAX_ACTIVIDAD = 5000
 const NOMBRE_DOC = { retro: 'Retroalimentación', carta: 'Carta de compromiso', acta: 'Acta administrativa' }
-const FIRMANTES_DOC = {
-  retro: ['colaborador', 'supOperaciones', 'analista', 'supCalidad'],
-  carta: ['supervisor', 'analista', 'agente', 'testigo'],
-  acta: ['calidad', 'supOperaciones', 'agente', 'talentoHumano'],
-}
-const ETIQUETA_FIRMANTE = {
-  colaborador: 'Colaborador',
-  supOperaciones: 'Supervisor de operaciones',
-  analista: 'Analista de calidad',
-  supCalidad: 'Supervisor de calidad',
-  supervisor: 'Supervisor',
-  agente: 'Agente',
-  testigo: 'Testigo',
-  calidad: 'Área de calidad',
-  talentoHumano: 'Talento Humano',
-}
+
 
 export const VERSION_DB = 2
 
@@ -203,7 +190,9 @@ export function aplicar(dbIn, env, opciones = {}) {
         db.seguimientos = { ...db.seguimientos }
         delete db.seguimientos[p.id]
       }
-      db.documentos = db.documentos.filter((d) => d.evaluacionId !== p.id)
+      db.documentos = db.documentos
+        .filter((d) => d.evaluacionId !== p.id)
+        .map((d) => (d.evaluacionesExtra && d.evaluacionesExtra.includes(p.id) ? { ...d, evaluacionesExtra: d.evaluacionesExtra.filter((x) => x !== p.id) } : d))
       if (ev) db.actividad = registrar(db, env, 'Evaluación eliminada', `${ev.folio} · ${nombreCorto(ev.agenteNombre)}`, null)
       break
     }
@@ -267,13 +256,20 @@ export function aplicar(dbIn, env, opciones = {}) {
       const despues = doc.firmas || {}
       const nuevas = Object.keys(despues).filter((k) => !antes[k])
       const retiradas = Object.keys(antes).filter((k) => !despues[k])
-      const quien = (k, f) => `${ETIQUETA_FIRMANTE[k] || k}${f && f.nombre ? ` (${f.nombre})` : ''}`
+       const quien = (k, f) => `${firmanteDe(doc.tipo, k)?.corto || k}${f && f.nombre ? ` (${f.nombre})` : ''}`
       let accion = 'Documento actualizado'
       let extra = ''
+      const extrasAntes = (previo && previo.evaluacionesExtra) || []
+      const extrasDespues = doc.evaluacionesExtra || []
       if (!previo) accion = 'Documento generado'
+      else if (extrasDespues.length > extrasAntes.length) {
+        accion = 'Evaluación agregada a la carta'
+        const agregadas = extrasDespues.filter((x) => !extrasAntes.includes(x))
+        extra = ` · ${agregadas.map((id) => (db.evaluaciones.find((e) => e.id === id) || {}).folio || id).join(', ')}`
+      }
       else if (doc.anulado && !previo.anulado) accion = 'Documento anulado'
       else if (nuevas.length) {
-        accion = (FIRMANTES_DOC[doc.tipo] || []).every((k) => despues[k]) ? 'Documento firmado por todos' : 'Documento firmado'
+        accion = (FIRMANTES[doc.tipo] || []).every((f) => despues[f.id]) ? 'Documento firmado por todos' : 'Documento firmado'
         extra = ` · firmó ${nuevas.map((k) => quien(k, despues[k])).join(', ')}`
       } else if (retiradas.length) {
         accion = 'Firma retirada'
