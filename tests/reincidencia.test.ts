@@ -203,7 +203,7 @@ describe('migración de bases anteriores (v1 → v2)', () => {
     const antes = { ...v1(), hallazgos: seed.hallazgos as string[] }
     const despues = migrarDb(antes)
     expect(despues.hallazgos.length).toBe(seed.hallazgos.length + 6)
-    expect(despues.hallazgos.some((h) => h.startsWith('PLAN ACCION IND: la reincidencia'))).toBe(true)
+    expect(despues.hallazgos.some((h: string) => h.startsWith('PLAN ACCION IND: la reincidencia'))).toBe(true)
     expect(new Set(despues.hallazgos).size).toBe(despues.hallazgos.length)
     expect(base().hallazgos).toEqual(despues.hallazgos)
   })
