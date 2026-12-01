@@ -156,7 +156,7 @@ export interface Firma {
   img: string
   fecha: string
   via?: 'enlace'
-  metodo?: 'dibujo' | 'imagen'
+  metodo?: 'dibujo' | 'imagen' | 'guardada'
   comentario?: string
 }
 
@@ -165,7 +165,6 @@ export interface Documento {
   folio: string
   tipo: TipoDoc
   evaluacionId: string
-  /** Carta consolidada: otras evaluaciones del mismo agente incluidas en este documento */
   evaluacionesExtra?: string[]
   agenteId: string
   agenteNombre: string

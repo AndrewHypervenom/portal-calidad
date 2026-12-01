@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { aplicar, crearDbDesdeSeed, migrarDb } from '../src/shared/reducer.js'
 import { OPS_SOLO_ADMIN, tokenDe, verificar } from './auth.mjs'
 import { crearFirmas } from './firmas.mjs'
-import { firmanteDe } from '../src/shared/firmantes.js'
+import { FIRMANTES, firmanteDe } from '../src/shared/firmantes.js'
+import { crearFirmasGuardadas } from './firmasGuardadas.mjs'
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const MAX_CUERPO = 60 * 1024 * 1024
@@ -62,6 +63,7 @@ export function crearApi(opciones = {}) {
     escribirAtomico(archivo, JSON.stringify(db))
   }
   const firmas = crearFirmas(dirDatos)
+  const firmasGuardadas = crearFirmasGuardadas(dirDatos)
   let ultimoRespaldo = ''
   const clientes = new Set()
   if (migrada) guardar()
@@ -141,7 +143,6 @@ export function crearApi(opciones = {}) {
 
         if (req.method === 'POST') {
           const cuerpo = JSON.parse(await leerCuerpo(req))
-          // El nombre lo define el documento (lo escribió el analista); el firmante no lo puede cambiar
           const nombre = String(doc.campos?.[firmanteDe(doc.tipo, enlace.firmante)?.campoNombre] || '').trim().slice(0, 120)
           const img = String(cuerpo.img || '')
           const comentario = String(cuerpo.comentario || '').trim().slice(0, 1000)
@@ -212,6 +213,44 @@ export function crearApi(opciones = {}) {
       const mRevocar = /^\/api\/firmas\/enlaces\/([\w-]+)$/.exec(url.pathname)
       if (mRevocar && req.method === 'DELETE') {
         return firmas.revocar(mRevocar[1]) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'El enlace no existe o ya no está activo.' })
+      }
+
+      if (url.pathname === '/api/mi-firma') {
+        if (req.method === 'GET') return json(res, 200, firmasGuardadas.obtener(usuario.id))
+        if (req.method === 'PUT') {
+          const error = firmasGuardadas.guardar(usuario.id, JSON.parse(await leerCuerpo(req)).img)
+          return error ? json(res, 400, { error }) : json(res, 200, firmasGuardadas.obtener(usuario.id))
+        }
+        if (req.method === 'DELETE') {
+          firmasGuardadas.borrar(usuario.id)
+          return json(res, 200, { ok: true })
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/firmas/analista') {
+        const cuerpo = JSON.parse(await leerCuerpo(req))
+        const doc = db.documentos.find((d) => d.id === cuerpo.documentoId)
+        if (!doc || doc.anulado) return json(res, 404, { error: 'El documento no existe o está anulado.' })
+        const firmante = FIRMANTES[doc.tipo]?.find((f) => f.analista)
+        if (!firmante) return json(res, 400, { error: 'Este documento no lleva firma del analista.' })
+        if (doc.firmas?.[firmante.id]) return json(res, 409, { error: 'El analista ya firmó este documento.' })
+        const ev = db.evaluaciones.find((e) => e.id === doc.evaluacionId)
+        if (!usuario.analistaId || ev?.analistaId !== usuario.analistaId) {
+          return json(res, 403, { error: 'Solo el analista que hizo la evaluación puede firmar este documento.' })
+        }
+        const guardada = firmasGuardadas.obtener(usuario.id)
+        if (!guardada) return json(res, 400, { error: 'Primero sube tu firma en Mi perfil.' })
+        const analista = db.analistas.find((a) => a.id === usuario.analistaId)
+        const ahora = new Date().toISOString()
+        const firma = { nombre: analista?.nombre || usuario.nombre, img: guardada.img, fecha: ahora, metodo: 'guardada' }
+        const mensaje = ejecutar({
+          opId: randomUUID(),
+          op: 'documento.guardar',
+          payload: { ...doc, firmas: { ...(doc.firmas || {}), [firmante.id]: firma } },
+          por: usuario.nombre,
+          now: ahora,
+        })
+        return json(res, 200, { ok: true, ...mensaje })
       }
 
       if (req.method === 'GET' && url.pathname === '/api/respaldo') {

@@ -12,6 +12,7 @@ import { PAGINAS, paginasPara } from './navegacion'
 import { cerrarSesion, useSesion } from '../lib/sesion'
 import { NOMBRE_ROL } from '../lib/supabase'
 import { Popover, OpcionMenu, TituloMenu } from './Popover'
+import { MiPerfil } from './MiPerfil'
 import { Avatar, Boton, Entrada, Segmentado, Tecla, cx } from './ui'
 
 export const PAGINAS_CON_FILTROS = new Set(['inicio', 'evaluaciones', 'equipo', 'seguimiento', 'analisis'])
@@ -101,6 +102,7 @@ function PieLateral() {
   const { conexion, modo } = useStore()
   const { perfil } = useSesion()
   const prefs = usePrefs()
+  const [verPerfil, setVerPerfil] = useState(false)
   const estado =
     modo === 'local'
       ? { color: 'bg-ink-3', texto: 'Modo local · solo este navegador' }
@@ -109,13 +111,14 @@ function PieLateral() {
         : { color: 'bg-warn', texto: 'Reconectando…' }
   return (
     <div className="flex flex-col gap-2 border-t border-line p-3">
-      {/* Usuario que inició sesión + cerrar sesión */}
       <div className="flex flex-col items-center gap-2 rounded-[10px] p-1.5 xl:flex-row xl:gap-2.5">
-        <Avatar nombre={perfil?.nombre ?? '?'} tam={32} />
-        <span className="hidden min-w-0 flex-1 xl:block">
-          <span className="block truncate text-[13px] font-semibold">{perfil?.nombre}</span>
-          <span className="block truncate text-[11.5px] text-ink-2">{perfil ? NOMBRE_ROL[perfil.rol] : ''}</span>
-        </span>
+        <button onClick={() => setVerPerfil(true)} title="Mi perfil" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left hover:bg-hover">
+          <Avatar nombre={perfil?.nombre ?? '?'} tam={32} />
+          <span className="hidden min-w-0 flex-1 xl:block">
+            <span className="block truncate text-[13px] font-semibold">{perfil?.nombre}</span>
+            <span className="block truncate text-[11.5px] text-ink-2">{perfil ? NOMBRE_ROL[perfil.rol] : ''}</span>
+          </span>
+        </button>
         <button
           onClick={() => void cerrarSesion()}
           title="Cerrar sesión"
@@ -125,6 +128,7 @@ function PieLateral() {
           <LogOut className="size-4" />
         </button>
       </div>
+      {verPerfil && <MiPerfil onCerrar={() => setVerPerfil(false)} />}
       <div className="hidden xl:block">
         <Segmentado<Tema>
           completo

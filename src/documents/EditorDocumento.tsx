@@ -10,10 +10,9 @@ import { historialDe } from '../lib/actividad'
 import { Hoja } from '../components/Hoja'
 import { avisar, confirmar } from '../components/feedback'
 import { AreaTexto, Boton, BotonIcono, Campo, Entrada, Insignia, Segmentado, cx } from '../components/ui'
-import { CAMPOS, FIRMANTES, NOMBRE_DOC, camposFaltantes, camposIniciales, estadoFirmas } from './plantillas'
+import { CAMPOS, NOMBRE_DOC, camposFaltantes, camposIniciales, estadoFirmas } from './plantillas'
 import { Historial } from '../panels/comunes'
 import { Papel } from './Papel'
-import { PadFirma } from './PadFirma'
 import { FirmasDocumento } from './FirmasDocumento'
 import { descargarWord } from './word'
 
@@ -21,7 +20,6 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
   const db = useDb()
   const doc = db.documentos.find((d) => d.id === id)
   const [campos, setCampos] = useState<Record<string, string>>(doc?.campos ?? {})
-  const [firmando, setFirmando] = useState<string | null>(null)
   const [imprimiendo, setImprimiendo] = useState(false)
   const [vistaMovil, setVistaMovil] = useState<'datos' | 'papel'>('datos')
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -34,18 +32,6 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
     }
   }, [doc])
 
-  useEffect(() => {
-    if (!firmando) return
-    const tecla = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      e.stopPropagation()
-      setFirmando(null)
-    }
-    window.addEventListener('keydown', tecla, true)
-    return () => window.removeEventListener('keydown', tecla, true)
-  }, [firmando])
-
   const plan = useMemo(() => (doc ? derivarPlanes(db, hoyIso()).planPorEval.get(doc.evaluacionId) : undefined), [db, doc])
   if (!doc)
     return (
@@ -54,7 +40,6 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
       </Hoja>
     )
   const ev = db.evaluaciones.find((e) => e.id === doc.evaluacionId)
- 
   const incluidas = [doc.evaluacionId, ...(doc.evaluacionesExtra ?? [])].map((id) => db.evaluaciones.find((e) => e.id === id)?.folio ?? '').filter(Boolean)
   const firmas = estadoFirmas(doc)
   const bloqueado = firmas.firmadas > 0 || !!doc.anulado
@@ -75,15 +60,6 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
     const nuevos = { ...campos, [k]: v }
     setCampos(nuevos)
     guardar(nuevos)
-  }
-
-  const firmar = async (firmanteId: string, nombre: string, png: string) => {
-    if (temporizador.current) clearTimeout(temporizador.current)
-    const firmasNuevas = { ...(doc.firmas ?? {}), [firmanteId]: { nombre, img: png, fecha: new Date().toISOString() } }
-    await store.op('documento.guardar', { ...doc, campos, firmas: firmasNuevas })
-    setFirmando(null)
-    const completo = FIRMANTES[doc.tipo].every((f) => firmasNuevas[f.id as keyof typeof firmasNuevas])
-    avisar({ tipo: 'exito', titulo: completo ? 'Documento firmado por todos' : 'Firma guardada', texto: completo ? 'Quedó bloqueado como evidencia.' : `${Object.keys(firmasNuevas).length} de ${FIRMANTES[doc.tipo].length} firmas` })
   }
 
   const restablecer = async () => {
@@ -124,7 +100,6 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
   }
 
   const desconocia = /^s[ií]/i.test(campos.desconocia ?? '')
-  const firmante = FIRMANTES[doc.tipo].find((f) => f.id === firmando)
 
   return (
     <Hoja
@@ -197,7 +172,7 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
             </div>
           )}
 
-          <FirmasDocumento doc={doc} campos={campos} faltanCampos={faltan.length > 0} onFirmarAnalista={setFirmando} />
+          <FirmasDocumento doc={doc} campos={campos} faltanCampos={faltan.length > 0} />
 
           {doc.tipo === 'retro' && desconocia && plan && plan.seguimiento?.causa !== 'SABER' && (
             <button onClick={() => void store.op('seguimiento.actualizar', { evaluacionId: plan.id, causa: 'SABER' })} className="rounded-[14px] bg-accent-soft px-4 py-3 text-left text-[12.5px] font-medium text-accent-ink">
@@ -271,15 +246,6 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
           </div>
         </div>
       </div>
-
-      {firmante && (
-        <div className="anim-fundido fixed inset-0 z-[95] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]" onMouseDown={() => setFirmando(null)}>
-          <div className="anim-escala w-full max-w-[560px] rounded-[22px] bg-elevated p-6 shadow-pop" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label={`Firmar: ${firmante.etiqueta}`}>
-            <h3 className="mb-4 text-[17px] font-semibold">{firmante.etiqueta}</h3>
-            <PadFirma etiqueta={firmante.etiqueta} nombreInicial={campos[firmante.campoNombre] ?? ''} onCancelar={() => setFirmando(null)} onGuardar={(n, png) => void firmar(firmante.id, n, png)} />
-          </div>
-        </div>
-      )}
 
       {imprimiendo &&
         createPortal(

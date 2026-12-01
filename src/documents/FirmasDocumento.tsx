@@ -1,30 +1,28 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, Copy, Link2, PenLine, RefreshCw } from 'lucide-react'
 import type { Documento } from '../lib/types'
-import { store } from '../lib/store'
+import { store, useDb } from '../lib/store'
+import { useSesion } from '../lib/sesion'
 import { fechaHora } from '../lib/dates'
 import { avisar, confirmar } from '../components/feedback'
 import { Boton, Insignia } from '../components/ui'
-import { crearEnlace, listarEnlaces, revocarEnlace, type EnlaceFirma } from '../lib/firmas'
+import { crearEnlace, firmarComoAnalista, listarEnlaces, revocarEnlace, type EnlaceFirma } from '../lib/firmas'
 import { FIRMANTES, estadoFirmas, type Firmante } from './reglas'
-
-
 
 const fecha = (iso: string) => new Date(iso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })
 
 interface Props {
   doc: Documento
- 
   campos: Record<string, string>
-
   faltanCampos: boolean
-  
-  onFirmarAnalista: (firmanteId: string) => void
 }
 
-export function FirmasDocumento({ doc, campos, faltanCampos, onFirmarAnalista }: Props) {
+export function FirmasDocumento({ doc, campos, faltanCampos }: Props) {
+  const db = useDb()
+  const { perfil } = useSesion()
+  const evaluador = db.evaluaciones.find((e) => e.id === doc.evaluacionId)?.analistaId
+  const soyEvaluador = !!perfil?.analista_id && perfil.analista_id === evaluador
   const [enlaces, setEnlaces] = useState<EnlaceFirma[]>([])
-  
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [trabajando, setTrabajando] = useState<string | null>(null)
   const estado = estadoFirmas(doc)
@@ -35,7 +33,6 @@ export function FirmasDocumento({ doc, campos, faltanCampos, onFirmarAnalista }:
       .catch(() => setEnlaces([]))
   }, [doc.id])
 
-  
   useEffect(() => cargar(), [cargar, doc.actualizadoEn])
 
   async function generar(f: Firmante) {
@@ -73,6 +70,18 @@ export function FirmasDocumento({ doc, campos, faltanCampos, onFirmarAnalista }:
     cargar()
   }
 
+  async function firmarAnalista() {
+    setTrabajando('analista')
+    try {
+      await firmarComoAnalista(doc.id)
+      avisar({ tipo: 'exito', titulo: 'Firmaste el documento', texto: 'Se usó tu firma guardada.' })
+    } catch (err) {
+      avisar({ tipo: 'error', titulo: 'No se pudo firmar', texto: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setTrabajando(null)
+    }
+  }
+
   async function quitarFirma(f: Firmante) {
     const ok = await confirmar({ titulo: 'Quitar esta firma', texto: 'Úsalo solo si la firma se capturó por error.', confirmar: 'Quitar', peligro: true })
     if (!ok) return
@@ -90,7 +99,15 @@ export function FirmasDocumento({ doc, campos, faltanCampos, onFirmarAnalista }:
           const nombre = (campos[f.campoNombre] ?? '').trim()
           const activo = enlaces.find((e) => e.firmante === f.id && e.estado === 'activo')
           const sinNombre = !f.analista && !nombre
-          const bloqueo = doc.anulado ? 'Documento anulado' : faltanCampos ? 'Completa los campos marcados antes de firmar' : sinNombre ? `Escribe el nombre de ${f.corto.toLowerCase()} en el contenido` : undefined
+          const bloqueo = doc.anulado
+            ? 'Documento anulado'
+            : faltanCampos
+              ? 'Completa los campos marcados antes de firmar'
+              : f.analista && !soyEvaluador
+                ? 'Solo el analista que hizo la evaluación puede firmar'
+                : sinNombre
+                  ? `Escribe el nombre de ${f.corto.toLowerCase()} en el contenido`
+                  : undefined
 
           return (
             <div key={f.id} className="flex flex-col gap-2 border-t border-line px-3.5 py-2.5 first:border-t-0">
@@ -100,7 +117,7 @@ export function FirmasDocumento({ doc, campos, faltanCampos, onFirmarAnalista }:
                   <p className="truncate text-[13px] font-medium">{f.etiqueta}</p>
                   <p className="truncate text-[12px] text-ink-2">
                     {firma
-                      ? `${firma.nombre} · ${fechaHora(firma.fecha)}${firma.via === 'enlace' ? ' · por enlace' : ''}${firma.metodo === 'imagen' ? ' (imagen subida)' : ''}`
+                      ? `${firma.nombre} · ${fechaHora(firma.fecha)}${firma.via === 'enlace' ? ' · por enlace' : ''}${firma.metodo === 'imagen' ? ' (imagen subida)' : ''}${firma.metodo === 'guardada' ? ' · firma guardada' : ''}`
                       : nombre || 'Sin nombre'}
                   </p>
                   {firma?.comentario && <p className="mt-0.5 text-[12px] text-warn-ink">Comentario: {firma.comentario}</p>}
@@ -114,7 +131,7 @@ export function FirmasDocumento({ doc, campos, faltanCampos, onFirmarAnalista }:
                     </button>
                   )
                 ) : f.analista ? (
-                  <Boton tam="sm" variante="tinte" disabled={!!bloqueo} title={bloqueo} onClick={() => onFirmarAnalista(f.id)}>
+                  <Boton tam="sm" variante="tinte" disabled={!!bloqueo || trabajando === 'analista'} title={bloqueo ?? 'Firmar con tu firma guardada'} onClick={() => void firmarAnalista()}>
                     Firmar
                   </Boton>
                 ) : (
