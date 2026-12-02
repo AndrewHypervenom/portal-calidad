@@ -6,7 +6,10 @@ export interface Firmante {
   corto: string
   campoNombre: string
   analista?: boolean
+  obligatorio: boolean
 }
 
 export const FIRMANTES: Record<TipoDoc, Firmante[]>
 export function firmanteDe(tipo: TipoDoc, id: string): Firmante | undefined
+export function obligatorios(tipo: TipoDoc): Firmante[]
+export function firmasCompletas(tipo: TipoDoc, firmas: Record<string, unknown> | undefined): boolean

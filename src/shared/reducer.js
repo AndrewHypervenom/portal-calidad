@@ -1,4 +1,5 @@
-import { FIRMANTES, firmanteDe } from './firmantes.js'
+import { firmanteDe, firmasCompletas } from './firmantes.js'
+
 
 const PREFIJO_EVAL = { Inbound: 'INB', Monitoreo: 'MON' }
 const PREFIJO_DOC = { retro: 'RET', carta: 'CAR', acta: 'ACT' }
@@ -269,7 +270,7 @@ export function aplicar(dbIn, env, opciones = {}) {
       }
       else if (doc.anulado && !previo.anulado) accion = 'Documento anulado'
       else if (nuevas.length) {
-        accion = (FIRMANTES[doc.tipo] || []).every((f) => despues[f.id]) ? 'Documento firmado por todos' : 'Documento firmado'
+        accion = firmasCompletas(doc.tipo, despues) ? 'Documento con firmas completas' : 'Documento firmado'
         extra = ` · firmó ${nuevas.map((k) => quien(k, despues[k])).join(', ')}`
       } else if (retiradas.length) {
         accion = 'Firma retirada'

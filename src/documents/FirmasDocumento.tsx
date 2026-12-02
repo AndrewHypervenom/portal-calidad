@@ -114,7 +114,10 @@ export function FirmasDocumento({ doc, campos, faltanCampos }: Props) {
               <div className="flex items-center gap-3">
                 {firma ? <CheckCircle2 className="size-5 shrink-0 text-good-ink" /> : <PenLine className="size-5 shrink-0 text-ink-3" />}
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium">{f.etiqueta}</p>
+                  <p className="flex items-center gap-1.5 text-[13px] font-medium">
+  <span className="min-w-0 truncate" title={f.etiqueta}>{f.corto}</span>
+  {!f.obligatorio && <span className="shrink-0 text-[11.5px] font-normal text-ink-3">· Opcional</span>}
+</p>
                   <p className="truncate text-[12px] text-ink-2">
                     {firma
                       ? `${firma.nombre} · ${fechaHora(firma.fecha)}${firma.via === 'enlace' ? ' · por enlace' : ''}${firma.metodo === 'imagen' ? ' (imagen subida)' : ''}${firma.metodo === 'guardada' ? ' · firma guardada' : ''}`

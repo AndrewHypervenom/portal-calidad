@@ -17,6 +17,7 @@ import { PanelAnalista } from './panels/PanelAnalista'
 import { PanelAlertas } from './panels/PanelAlertas'
 import { useSesion } from './lib/sesion'
 import { Login } from './pages/Login'
+import { NuevaClave } from './pages/RecuperarClave'
 import { puedeVer } from './components/navegacion'
 
 const Equipo = lazy(() => import('./pages/Equipo').then((m) => ({ default: m.Equipo })))
@@ -96,7 +97,7 @@ function Paneles() {
 }
 
 export function App() {
-  const { cargando, perfil } = useSesion()
+  const { cargando, perfil, recuperando } = useSesion()
   const { db, error } = useStore()
   const [buscar, setBuscar] = useState(false)
 
@@ -133,6 +134,7 @@ export function App() {
     )
 
 
+  if (recuperando) return <NuevaClave />
   if (!perfil) return <Login />
 
   if (error)

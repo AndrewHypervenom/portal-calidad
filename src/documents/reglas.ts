@@ -1,5 +1,5 @@
 import type { Documento, Evaluacion, TipoDoc } from '../lib/types'
-import { FIRMANTES } from '../shared/firmantes.js'
+import { firmasCompletas, obligatorios } from '../shared/firmantes.js'
 
 export const NOMBRE_DOC: Record<TipoDoc, string> = {
   retro: 'Formato de Retroalimentación',
@@ -96,7 +96,7 @@ export function camposFaltantes(doc: Documento, ev?: Evaluacion): { id: string; 
 }
 
 export function estadoFirmas(doc: Documento): { firmadas: number; total: number; completo: boolean } {
-  const total = FIRMANTES[doc.tipo].length
-  const firmadas = FIRMANTES[doc.tipo].filter((f) => doc.firmas?.[f.id]).length
-  return { firmadas, total, completo: firmadas === total }
+  const requeridos = obligatorios(doc.tipo)
+  const firmadas = requeridos.filter((f) => doc.firmas?.[f.id]).length
+  return { firmadas, total: requeridos.length, completo: firmasCompletas(doc.tipo, doc.firmas) }
 }
