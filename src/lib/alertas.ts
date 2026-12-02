@@ -4,8 +4,10 @@ import { fechaFeedback, limiteFeedback, tieneHallazgo } from './plans'
 import { planSemanal } from './muestreo'
 import { calcularKpis } from './kpis'
 import { camposFaltantes, estadoFirmas, NOMBRE_DOC } from '../documents/reglas'
+import { firmanteDe } from '../shared/firmantes.js'
 import { claveMes, diaLocal, diasEntre, fechaCorta, fechaMedia, sumarDias } from './dates'
 import { nombreCorto, num } from './format'
+
 
 export type Gravedad = 'alta' | 'media' | 'baja'
 export type CategoriaAlerta = 'planes' | 'feedback' | 'firmas' | 'auditorias' | 'bases' | 'kpis' | 'calibracion' | 'ingresos' | 'datos'
@@ -121,15 +123,16 @@ export function calcularAlertas(db: DB, derivados: Derivados, hoy: string, ahora
     if (d.anulado) continue
 
 
-    for (const firma of Object.values(d.firmas ?? {})) {
+ for (const [clave, firma] of Object.entries(d.firmas ?? {})) {
       if (firma?.via !== 'enlace') continue
       const hace = diasEntre(diaLocal(firma.fecha), hoy)
       if (hace > DIAS_AVISO_FIRMA) continue
+      const rol = firmanteDe(d.tipo, clave)?.corto ?? clave
       add({
-        id: `firma-enlace:${d.id}`,
+        id: `firma-enlace:${d.id}:${clave}`,
         gravedad: firma.comentario ? 'media' : 'baja',
         categoria: 'firmas',
-        titulo: `${nombreCorto(d.agenteNombre)} firmó por enlace${firma.comentario ? ' y dejó un comentario' : ''}`,
+        titulo: `${nombreCorto(firma.nombre)} (${rol.toLowerCase()}) firmó por enlace${firma.comentario ? ' y dejó un comentario' : ''}`,
         detalle: `${NOMBRE_DOC[d.tipo]} ${d.folio}, ${enDias(-hace)}${firma.metodo === 'imagen' ? ' (imagen subida)' : ''}.${firma.comentario ? ` Comentario: "${firma.comentario.slice(0, 160)}"` : ''}`,
         fecha: diaLocal(firma.fecha),
         destino: { tipo: 'panel', panel: 'doc', id: d.id },

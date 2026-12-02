@@ -6,6 +6,7 @@ import { cerrarSesion, tokenSesion } from './sesion'
 import { avisar } from '../components/feedback'
 import { abrirPanel } from './router'
 import { NOMBRE_DOC } from '../documents/reglas'
+import { firmanteDe } from '../shared/firmantes.js'
 
 export type Modo = 'servidor' | 'local'
 export type Conexion = 'conectando' | 'en-linea' | 'reconectando' | 'local'
@@ -39,10 +40,14 @@ function avisarFirmaPorEnlace(m: MensajeOp) {
   const por = String(m.por ?? '')
   if (m.op !== 'documento.guardar' || !por.endsWith('(firma por enlace)')) return
   const doc = m.payload as Documento
+  const [clave] = Object.entries(doc.firmas ?? {})
+    .filter(([, f]) => f?.via === 'enlace')
+    .sort(([, a], [, b]) => b!.fecha.localeCompare(a!.fecha))[0] ?? []
+  const rol = clave ? firmanteDe(doc.tipo, clave)?.corto : undefined
   avisar({
     tipo: 'exito',
     titulo: 'Firma recibida por enlace',
-    texto: `${por.replace(' (firma por enlace)', '')} firmó ${NOMBRE_DOC[doc.tipo]} ${doc.folio}.`,
+    texto: `${por.replace(' (firma por enlace)', '')}${rol ? ` (${rol.toLowerCase()})` : ''} firmó ${NOMBRE_DOC[doc.tipo]} ${doc.folio}.`,
     acciones: [{ etiqueta: 'Ver documento', onClick: () => abrirPanel('doc', doc.id) }],
     duracion: 12000,
   })
