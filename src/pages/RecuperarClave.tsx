@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, PenLine, SquareCheckBig, Target } from 'lucide-react'
-import { cambiarClave, cancelarRecuperacion, pedirRecuperacion } from '../lib/sesion'
+import { ArrowLeft, Eye, EyeOff, KeyRound, PenLine, ShieldCheck, SquareCheckBig, Target } from 'lucide-react'
+import { cambiarClave, cerrarCambioClave, cerrarSesion, claveTemporalIngresada, useSesion } from '../lib/sesion'
 
 const BASE = import.meta.env.BASE_URL
 const MIN_CLAVE = 8
@@ -47,62 +47,65 @@ const campo =
   'h-12 w-full rounded-xl border border-[rgba(11,26,18,0.16)] bg-white px-3.5 text-[15px] text-[#0b0b0b] outline-none focus:border-[#10d451] focus:ring-2 focus:ring-[#10d451]/25'
 const boton = 'h-[50px] w-full rounded-xl bg-[#10d451] text-[16px] font-semibold text-[#04170a] transition-colors hover:bg-[#0ec24a] disabled:opacity-50'
 
-function Volver({ onClick }: { onClick: () => void }) {
+function Volver({ onClick, texto = 'Volver al inicio de sesión' }: { onClick: () => void; texto?: string }) {
   return (
     <button type="button" onClick={onClick} className="flex items-center gap-1.5 self-start text-[14px] font-medium text-[#087a30] hover:text-[#065c24]">
       <ArrowLeft className="size-4" />
-      Volver al inicio de sesión
+      {texto}
     </button>
   )
 }
 
-export function RecuperarClave({ onVolver, mensajeInicial }: { onVolver: () => void; mensajeInicial?: string | null }) {
-  const [correo, setCorreo] = useState('')
-  const [enviando, setEnviando] = useState(false)
-  const [enviado, setEnviado] = useState(false)
-  const [error, setError] = useState<string | null>(mensajeInicial ?? null)
+function CampoClave({ id, etiqueta, valor, onChange, ver, autoFocus, autoComplete }: { id: string; etiqueta: string; valor: string; onChange: (v: string) => void; ver: boolean; autoFocus?: boolean; autoComplete: string }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-[13px] font-medium text-[#4f5a59]">
+        {etiqueta}
+      </label>
+      <input id={id} type={ver ? 'text' : 'password'} autoComplete={autoComplete} autoFocus={autoFocus} value={valor} onChange={(e) => onChange(e.target.value)} className={campo} />
+    </div>
+  )
+}
 
-  async function enviar(e: FormEvent) {
-    e.preventDefault()
-    if (!correo) return
-    setEnviando(true)
-    setError(null)
-    const fallo = await pedirRecuperacion(correo)
-    setEnviando(false)
-    if (fallo) setError(fallo)
-    else setEnviado(true)
-  }
-
+export function RecuperarClave({ onVolver }: { onVolver: () => void }) {
   return (
     <PanelMarca>
-      <form onSubmit={enviar} className="flex flex-col gap-5">
+      <div className="flex flex-col gap-5">
         <Volver onClick={onVolver} />
         <div className="flex flex-col gap-1.5">
+          <span className="mb-1 flex size-11 items-center justify-center rounded-xl bg-[rgba(16,212,81,0.14)] text-[#087a30]">
+            <ShieldCheck className="size-5" />
+          </span>
           <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0b0b0b]">Recupera tu contraseña</h1>
-          <p className="text-[15px] leading-normal text-[#4f5a59]">Escribe tu correo corporativo y te enviaremos un enlace para crear una nueva.</p>
+          <p className="text-[15px] leading-normal text-[#4f5a59]">Pide al administrador del portal que restablezca tu contraseña.</p>
         </div>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="r-correo" className="text-[13px] font-medium text-[#4f5a59]">
-            Correo corporativo
-          </label>
-          <input id="r-correo" type="email" autoComplete="username" autoFocus value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="nombre@positivosmais.com" className={campo} />
-        </div>
-        {error && <p className="text-[13px] text-[#c4232a]">{error}</p>}
-        <button type="submit" disabled={enviando || !correo} className={boton}>
-          {enviando ? 'Enviando…' : enviado ? 'Enviar de nuevo' : 'Enviar enlace'}
+        <ol className="flex flex-col gap-3 text-[14px] leading-normal text-[#2a3332]">
+          <li className="flex gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0b0b0b] text-[12px] font-semibold text-white">1</span>
+            El administrador te entrega una contraseña temporal.
+          </li>
+          <li className="flex gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0b0b0b] text-[12px] font-semibold text-white">2</span>
+            Inicias sesión con tu correo y esa contraseña.
+          </li>
+          <li className="flex gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0b0b0b] text-[12px] font-semibold text-white">3</span>
+            El portal te pide crear una contraseña nueva.
+          </li>
+        </ol>
+        <button type="button" onClick={onVolver} className={boton}>
+          Volver al inicio de sesión
         </button>
-        {enviado && (
-          <div role="status" className="flex items-start gap-2.5 rounded-xl bg-[rgba(18,176,76,0.12)] p-3.5 text-[13px] leading-normal text-[#0b7a34]">
-            <CheckCircle2 className="mt-px size-[18px] shrink-0" />
-            <span>Si el correo está registrado, te llegará un enlace en unos minutos. Revisa también la carpeta de correo no deseado. El enlace vence en 1 hora.</span>
-          </div>
-        )}
-      </form>
+      </div>
     </PanelMarca>
   )
 }
 
-export function NuevaClave() {
+export function CambiarClave() {
+  const { perfil } = useSesion()
+  const obligatorio = !!perfil?.debeCambiarClave
+  const temporal = obligatorio ? claveTemporalIngresada() : ''
+  const [actual, setActual] = useState(temporal)
   const [clave, setClave] = useState('')
   const [confirmar, setConfirmar] = useState('')
   const [ver, setVer] = useState(false)
@@ -111,30 +114,38 @@ export function NuevaClave() {
 
   const corta = clave.length > 0 && clave.length < MIN_CLAVE
   const distintas = confirmar.length > 0 && confirmar !== clave
-  const valido = clave.length >= MIN_CLAVE && clave === confirmar
+  const valido = !!actual && clave.length >= MIN_CLAVE && clave === confirmar
 
   async function guardar(e: FormEvent) {
     e.preventDefault()
     if (!valido) return
     setGuardando(true)
-    setError(await cambiarClave(clave))
+    setError(await cambiarClave(actual, clave))
     setGuardando(false)
   }
 
   return (
     <PanelMarca>
       <form onSubmit={guardar} className="flex flex-col gap-5">
-        <Volver onClick={cancelarRecuperacion} />
+        {obligatorio ? <Volver onClick={() => void cerrarSesion()} /> : <Volver onClick={cerrarCambioClave} texto="Volver al portal" />}
         <div className="flex flex-col gap-1.5">
-          <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0b0b0b]">Crea tu nueva contraseña</h1>
-          <p className="text-[15px] leading-normal text-[#4f5a59]">Usa al menos {MIN_CLAVE} caracteres. Después iniciarás sesión con ella.</p>
+          <span className="mb-1 flex size-11 items-center justify-center rounded-xl bg-[rgba(16,212,81,0.14)] text-[#087a30]">
+            <KeyRound className="size-5" />
+          </span>
+          <h1 className="text-[28px] font-bold tracking-[-0.02em] text-[#0b0b0b]">{obligatorio ? 'Crea tu nueva contraseña' : 'Cambia tu contraseña'}</h1>
+          <p className="text-[15px] leading-normal text-[#4f5a59]">
+            {obligatorio
+              ? `Hola, ${perfil?.nombre.split(' ')[0]}. Entraste con una contraseña temporal: crea una propia para continuar. Usa al menos ${MIN_CLAVE} caracteres.`
+              : `Usa al menos ${MIN_CLAVE} caracteres. Se cerrarán tus sesiones abiertas en otros equipos.`}
+          </p>
         </div>
+        {!temporal && <CampoClave id="c-actual" etiqueta={obligatorio ? 'Contraseña temporal' : 'Contraseña actual'} valor={actual} onChange={setActual} ver={ver} autoFocus autoComplete="current-password" />}
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="n-clave" className="text-[13px] font-medium text-[#4f5a59]">
+          <label htmlFor="c-nueva" className="text-[13px] font-medium text-[#4f5a59]">
             Nueva contraseña
           </label>
           <div className="relative">
-            <input id="n-clave" type={ver ? 'text' : 'password'} autoComplete="new-password" autoFocus value={clave} onChange={(e) => setClave(e.target.value)} className={`${campo} pr-12`} />
+            <input id="c-nueva" type={ver ? 'text' : 'password'} autoComplete="new-password" autoFocus={!!temporal} value={clave} onChange={(e) => setClave(e.target.value)} className={`${campo} pr-12`} />
             <button
               type="button"
               onClick={() => setVer((v) => !v)}
@@ -147,15 +158,12 @@ export function NuevaClave() {
           {corta && <p className="text-[12.5px] text-[#8a5300]">Faltan {MIN_CLAVE - clave.length} caracteres.</p>}
         </div>
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="n-confirmar" className="text-[13px] font-medium text-[#4f5a59]">
-            Confirma la contraseña
-          </label>
-          <input id="n-confirmar" type={ver ? 'text' : 'password'} autoComplete="new-password" value={confirmar} onChange={(e) => setConfirmar(e.target.value)} className={campo} />
+          <CampoClave id="c-confirmar" etiqueta="Confirma la contraseña" valor={confirmar} onChange={setConfirmar} ver={ver} autoComplete="new-password" />
           {distintas && <p className="text-[12.5px] text-[#c4232a]">Las contraseñas no coinciden.</p>}
         </div>
         {error && <p className="text-[13px] text-[#c4232a]">{error}</p>}
         <button type="submit" disabled={guardando || !valido} className={boton}>
-          {guardando ? 'Guardando…' : 'Guardar contraseña'}
+          {guardando ? 'Guardando…' : obligatorio ? 'Guardar y entrar' : 'Guardar contraseña'}
         </button>
       </form>
     </PanelMarca>

@@ -1,5 +1,7 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import pg from 'pg'
-import { config } from './config'
+import { RAIZ, config } from './config'
 
 export const pool = new pg.Pool({
   connectionString: config.databaseUrl,
@@ -27,5 +29,24 @@ export async function transaccion<T>(fn: (c: Cliente) => Promise<T>): Promise<T>
     throw err
   } finally {
     c.release()
+  }
+}
+
+export async function migrarEsquema() {
+  const dir = path.join(RAIZ, 'backend', 'sql')
+  await consulta(`create table if not exists esquema_migraciones (
+    archivo text primary key,
+    aplicado_en timestamptz not null default now()
+  )`)
+  const hechos = new Set((await consulta<{ archivo: string }>('select archivo from esquema_migraciones')).rows.map((r) => r.archivo))
+  const archivos = fs.readdirSync(dir).filter((f) => /^\d+_.*\.sql$/.test(f)).sort()
+  for (const archivo of archivos) {
+    if (hechos.has(archivo)) continue
+    const sql = fs.readFileSync(path.join(dir, archivo), 'utf8')
+    await transaccion(async (c) => {
+      await c.query(sql)
+      await c.query('insert into esquema_migraciones (archivo) values ($1)', [archivo])
+    })
+    console.log(`  [db] Esquema actualizado: ${archivo}`)
   }
 }

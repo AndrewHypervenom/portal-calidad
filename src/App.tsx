@@ -17,7 +17,7 @@ import { PanelAnalista } from './panels/PanelAnalista'
 import { PanelAlertas } from './panels/PanelAlertas'
 import { useSesion } from './lib/sesion'
 import { Login } from './pages/Login'
-import { NuevaClave } from './pages/RecuperarClave'
+import { CambiarClave } from './pages/RecuperarClave'
 import { puedeVer } from './components/navegacion'
 
 const Equipo = lazy(() => import('./pages/Equipo').then((m) => ({ default: m.Equipo })))
@@ -97,13 +97,13 @@ function Paneles() {
 }
 
 export function App() {
-  const { cargando, perfil, recuperando } = useSesion()
+  const { cargando, perfil, cambiandoClave } = useSesion()
   const { db, error } = useStore()
   const [buscar, setBuscar] = useState(false)
 
   
   useEffect(() => {
-    if (!perfil) return
+    if (!perfil || perfil.debeCambiarClave) return
     store.por = perfil.nombre
     setPrefs({ analistaId: perfil.analista_id ?? 'consulta' })
     if (!store.get().db) void store.iniciar()
@@ -134,8 +134,8 @@ export function App() {
     )
 
 
-  if (recuperando) return <NuevaClave />
   if (!perfil) return <Login />
+  if (perfil.debeCambiarClave || cambiandoClave) return <CambiarClave />
 
   if (error)
     return (

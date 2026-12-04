@@ -1,4 +1,4 @@
-import { tokenSesion } from './sesion'
+
 
 export type EstadoEnlace = 'activo' | 'firmado' | 'vencido' | 'revocado'
 
@@ -24,7 +24,7 @@ export const ETIQUETA_ESTADO_ENLACE: Record<EstadoEnlace, string> = {
 async function api<T>(ruta: string, init: RequestInit = {}): Promise<T> {
   const r = await fetch(ruta, {
     ...init,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokenSesion()}`, ...((init.headers as Record<string, string>) ?? {}) },
+    headers: { 'Content-Type': 'application/json', ...((init.headers as Record<string, string>) ?? {}) },
   })
   const cuerpo = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(cuerpo.error || 'No se pudo completar la acción')

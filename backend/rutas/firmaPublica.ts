@@ -1,0 +1,54 @@
+import { randomUUID } from 'node:crypto'
+import type { Documento } from '../../src/lib/types'
+import { firmanteDe } from '../../src/shared/firmantes.js'
+import { ErrorHttp, ipDe, json, leerCuerpo } from '../http'
+import { enlaces } from '../servicios/almacenesFirmas'
+import { ejecutar, estado } from '../servicios/portalServicio'
+import type { Contexto, Manejador } from './tipos'
+
+const MENSAJES: Record<string, string> = {
+  firmado: 'Este documento ya fue firmado.',
+  vencido: 'Este enlace venció. Pide uno nuevo al área de Calidad.',
+  revocado: 'Este enlace fue anulado. Pide uno nuevo al área de Calidad.',
+  invalido: 'Este enlace no es válido.',
+}
+
+export const firmaPublica: Manejador<Omit<Contexto, 'usuario' | 'token'>> = async ({ req, res, url }) => {
+  const m = /^\/api\/firma-publica\/([A-Za-z0-9_-]{20,})$/.exec(url.pathname)
+  if (!m) return false
+
+  const enlace = enlaces.buscar(m[1])
+  const est = enlace ? enlaces.estado(enlace) : 'invalido'
+  if (est !== 'activo') throw new ErrorHttp(410, MENSAJES[est], { estado: est })
+  const doc = estado().documentos.find((d) => d.id === enlace.documentoId) as Documento | undefined
+  if (!doc || doc.anulado) throw new ErrorHttp(410, 'El documento ya no está disponible.', { estado: 'invalido' })
+
+  if (req.method === 'GET') {
+    json(res, 200, { doc, firmante: enlace.firmante, venceEn: enlace.venceEn })
+    return true
+  }
+  if (req.method !== 'POST') throw new ErrorHttp(405, 'Método no permitido')
+
+  const cuerpo = await leerCuerpo(req)
+  const nombre = String(doc.campos?.[firmanteDe(doc.tipo, enlace.firmante)?.campoNombre ?? ''] || '').trim().slice(0, 120)
+  const img = String(cuerpo.img || '')
+  const comentario = String(cuerpo.comentario || '').trim().slice(0, 1000)
+  const metodo = cuerpo.metodo === 'imagen' ? 'imagen' : 'dibujo'
+  if (!nombre || !img.startsWith('data:image/png;base64,') || img.length > 600_000) {
+    throw new ErrorHttp(400, nombre ? 'Dibuja o sube tu firma.' : 'El documento no tiene tu nombre. Pide al área de Calidad que lo complete.')
+  }
+  if (doc.firmas?.[enlace.firmante]) throw new ErrorHttp(409, 'Este documento ya tiene tu firma.')
+
+  const ahora = new Date().toISOString()
+  const firma = { nombre, img, fecha: ahora, via: 'enlace', metodo, ...(comentario ? { comentario } : {}) }
+  await ejecutar({
+    opId: randomUUID(),
+    op: 'documento.guardar',
+    payload: { ...doc, firmas: { ...(doc.firmas || {}), [enlace.firmante]: firma } },
+    por: `${nombre} (firma por enlace)`,
+    now: ahora,
+  })
+  enlaces.marcarUsado(enlace, { ip: ipDe(req), dispositivo: String(req.headers['user-agent'] || '').slice(0, 300) })
+  json(res, 200, { ok: true })
+  return true
+}

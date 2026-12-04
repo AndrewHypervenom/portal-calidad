@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Trash2, X } from 'lucide-react'
-import { useSesion } from '../lib/sesion'
-import { NOMBRE_ROL } from '../lib/supabase'
+import { KeyRound, Trash2, X } from 'lucide-react'
+import { abrirCambioClave, useSesion } from '../lib/sesion'
+import { NOMBRE_ROL } from '../lib/usuarios'
 import { useDb } from '../lib/store'
 import { borrarMiFirma, guardarMiFirma, obtenerMiFirma, type FirmaGuardada } from '../lib/firmas'
 import { fechaHora } from '../lib/dates'
@@ -65,7 +65,19 @@ export function MiPerfil({ onCerrar }: { onCerrar: () => void }) {
         </div>
 
         <Dato etiqueta="Analista vinculado" valor={analista?.nombre ?? 'Sin vincular'} className="mb-5" />
-
+        <div className="mb-5 flex items-center justify-between rounded-[14px] bg-fill-2 px-4 py-3">
+          <span className="text-[13px] text-ink-2">Contraseña</span>
+          <Boton
+            tam="sm"
+            icono={<KeyRound className="size-4" />}
+            onClick={() => {
+              onCerrar()
+              abrirCambioClave()
+            }}
+          >
+            Cambiar contraseña
+          </Boton>
+        </div>
         <h4 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-2 uppercase">Mi firma</h4>
         {!analista ? (
           <p className="text-[13px] text-ink-2">Tu usuario no está vinculado a un analista de calidad. Pide al administrador que lo vincule para poder guardar tu firma.</p>

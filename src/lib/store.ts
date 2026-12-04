@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { aplicar, crearDbDesdeSeed, migrarDb } from '../shared/reducer.js'
 import type { DB, Documento, OpName } from './types'
 import { uid } from './format'
-import { cerrarSesion, tokenSesion } from './sesion'
+import { cerrarSesion } from './sesion'
 import { avisar } from '../components/feedback'
 import { abrirPanel } from './router'
 import { NOMBRE_DOC } from '../documents/reglas'
@@ -29,11 +29,6 @@ interface MensajeOp {
 
 const IDB_NOMBRE = 'portal-calidad'
 const IDB_CLAVE = 'db'
-
-
-function conToken(init: RequestInit = {}): RequestInit {
-  return { ...init, headers: { ...((init.headers as Record<string, string>) ?? {}), Authorization: `Bearer ${tokenSesion()}` } }
-}
 
 
 function avisarFirmaPorEnlace(m: MensajeOp) {
@@ -118,7 +113,7 @@ class Store {
 
   async iniciar() {
     try {
-      const r = await fetch('/api/estado', conToken({ cache: 'no-store' }))
+      const r = await fetch('/api/estado', { cache: 'no-store' })
       
       if (r.status === 401) {
         await cerrarSesion()
@@ -140,7 +135,7 @@ class Store {
 
   private conectarEventos() {
     this.eventos?.close()
-    const es = new EventSource(`/api/eventos?token=${encodeURIComponent(tokenSesion())}`)
+    const es = new EventSource('/api/eventos')
     this.eventos = es
     let saludo = false
     es.addEventListener('hola', (e) => {
@@ -167,7 +162,7 @@ class Store {
     if (this.sondeo) return
     const revisar = async () => {
       try {
-        const r = await fetch('/api/salud', conToken({ cache: 'no-store' }))
+        const r = await fetch('/api/salud', { cache: 'no-store' })
         if (!r.ok) throw new Error(String(r.status))
         const { rev } = (await r.json()) as { rev: number }
         this.set({ conexion: 'en-linea' })
@@ -204,7 +199,7 @@ class Store {
     if (this.estado.modo !== 'servidor' || this.recargando) return
     this.recargando = true
     try {
-      const r = await fetch('/api/estado', conToken({ cache: 'no-store' }))
+      const r = await fetch('/api/estado', { cache: 'no-store' })
       if (r.ok) this.set({ db: (await r.json()) as DB })
     } finally {
       this.recargando = false
@@ -241,7 +236,7 @@ class Store {
     }
     let resp: Response
     try {
-      resp = await fetch('/api/op', conToken({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(env) }))
+      resp = await fetch('/api/op', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(env) })
     } catch {
       await this.recargar()
       throw new Error('No hay conexión con el servidor; el cambio no se guardó.')
@@ -270,4 +265,4 @@ export function useDb(): DB {
   const { db } = useStore()
   if (!db) throw new Error('Base de datos no cargada')
   return db
-}
+}

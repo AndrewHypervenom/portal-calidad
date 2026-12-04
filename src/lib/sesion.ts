@@ -1,31 +1,17 @@
 import { useSyncExternalStore } from 'react'
-import type { Session } from '@supabase/supabase-js'
-import { supabase, type Perfil } from './supabase'
+import type { Perfil } from './usuarios'
 import { avisar } from '../components/feedback'
 
 export interface EstadoSesion {
   cargando: boolean
-  sesion: Session | null
   perfil: Perfil | null
   error: string | null
   aviso: string | null
-  recuperando: boolean
-  errorEnlace: string | null
+  cambiandoClave: boolean
 }
 
-const vieneDeRecuperacion = new URLSearchParams(location.search).has('restablecer')
-const errorEnUrl = new URLSearchParams(location.hash.replace(/^#/, '')).get('error_code')
-
-let estado: EstadoSesion = {
-  cargando: true,
-  sesion: null,
-  perfil: null,
-  error: null,
-  aviso: null,
-  recuperando: vieneDeRecuperacion && !errorEnUrl,
-  errorEnlace: vieneDeRecuperacion && errorEnUrl ? 'El enlace venció o ya se usó. Pide uno nuevo.' : null,
-}
-if (vieneDeRecuperacion && errorEnUrl) history.replaceState(null, '', location.pathname)
+let estado: EstadoSesion = { cargando: true, perfil: null, error: null, aviso: null, cambiandoClave: false }
+let claveTemporal = ''
 const oyentes = new Set<() => void>()
 
 function set(parcial: Partial<EstadoSesion>) {
@@ -33,70 +19,72 @@ function set(parcial: Partial<EstadoSesion>) {
   for (const fn of oyentes) fn()
 }
 
-async function cargarPerfil(sesion: Session | null) {
-  if (!sesion) {
-    set({ cargando: false, sesion: null, perfil: null })
-    return
-  }
-  const { data, error } = await supabase.from('perfiles').select('*').eq('id', sesion.user.id).maybeSingle()
-  if (error || !data || !data.activo) {
-    await supabase.auth.signOut()
-    set({ cargando: false, sesion: null, perfil: null, error: 'Tu usuario no tiene acceso al portal. Contacta al administrador.' })
-    return
-  }
-  set({ cargando: false, sesion, perfil: data as Perfil, error: null })
+async function pedir<T>(ruta: string, init: RequestInit = {}) {
+  const r = await fetch(ruta, {
+    ...init,
+    headers: { 'Content-Type': 'application/json' },
+  })
+  const cuerpo = (await r.json().catch(() => ({}))) as T & { error?: string }
+  return { ok: r.ok, status: r.status, cuerpo }
 }
 
-supabase.auth.onAuthStateChange((evento, sesion) => {
-  if (evento === 'TOKEN_REFRESHED') {
-    set({ sesion })
-    return
+async function restaurar() {
+  for (const almacen of [localStorage, sessionStorage]) {
+    for (const clave of Object.keys(almacen)) if (clave.startsWith('sb-') && clave.endsWith('-auth-token')) almacen.removeItem(clave)
   }
-  if (evento === 'PASSWORD_RECOVERY') set({ recuperando: true })
- 
-  setTimeout(() => void cargarPerfil(sesion), 0)
-})
+  try {
+    const r = await pedir<Perfil>('/api/auth/yo')
+    set({ cargando: false, perfil: r.ok ? r.cuerpo : null })
+  } catch {
+    set({ cargando: false, error: 'No hay conexión con el servidor del portal.' })
+  }
+}
+void restaurar()
 
 export async function iniciarSesion(correo: string, clave: string): Promise<boolean> {
   set({ error: null, aviso: null })
-  const { error } = await supabase.auth.signInWithPassword({ email: correo.trim(), password: clave })
-  if (error) {
-    set({ error: 'Correo o contraseña incorrectos.' })
+  try {
+    const r = await pedir<Perfil>('/api/auth/ingresar', { method: 'POST', body: JSON.stringify({ correo, clave }) })
+    if (!r.ok) {
+      set({ error: r.cuerpo.error || 'No se pudo iniciar sesión.' })
+      return false
+    }
+    claveTemporal = r.cuerpo.debeCambiarClave ? clave : ''
+    registrarActividad()
+    set({ perfil: r.cuerpo, cambiandoClave: false })
+    return true
+  } catch {
+    set({ error: 'No hay conexión con el servidor del portal.' })
     return false
   }
-  registrarActividad()
-  return true
 }
 
-export async function pedirRecuperacion(correo: string): Promise<string | null> {
-  const redirectTo = `${location.origin}${location.pathname}?restablecer=1`
-  const { error } = await supabase.auth.resetPasswordForEmail(correo.trim(), { redirectTo })
-  if (error?.status === 429) return 'Se hicieron muchas solicitudes. Intenta de nuevo en unos minutos.'
-  if (error) console.error('Recuperación de contraseña:', error.message)
-  return null
+export async function cerrarSesion(mensaje?: string) {
+  if (estado.perfil) void pedir('/api/auth/salir', { method: 'POST' }).catch(() => {})
+  claveTemporal = ''
+  set({ perfil: null, error: mensaje ?? null, aviso: null, cambiandoClave: false })
 }
 
-export async function cambiarClave(nueva: string): Promise<string | null> {
-  const { error } = await supabase.auth.updateUser({ password: nueva })
-  if (error) {
-    console.error('Cambio de contraseña:', error.message)
-    return /different|same/i.test(error.message) ? 'La nueva contraseña debe ser distinta a la anterior.' : 'No se pudo cambiar la contraseña. Pide un enlace nuevo.'
+export async function cambiarClave(actual: string, nueva: string): Promise<string | null> {
+  try {
+    const r = await pedir<Perfil>('/api/auth/clave', { method: 'POST', body: JSON.stringify({ actual, nueva }) })
+    if (r.status === 401) {
+      await cerrarSesion('Tu sesión venció. Vuelve a iniciar sesión.')
+      return null
+    }
+    if (!r.ok) return r.cuerpo.error || 'No se pudo cambiar la contraseña.'
+    claveTemporal = ''
+    set({ perfil: r.cuerpo, cambiandoClave: false })
+    avisar({ tipo: 'exito', titulo: 'Contraseña actualizada' })
+    return null
+  } catch {
+    return 'No hay conexión con el servidor del portal.'
   }
-  history.replaceState(null, '', location.pathname)
-  await supabase.auth.signOut()
-  set({ recuperando: false, errorEnlace: null, aviso: 'Contraseña actualizada. Ya puedes iniciar sesión.' })
-  return null
 }
 
-export function cancelarRecuperacion() {
-  history.replaceState(null, '', location.pathname)
-  set({ recuperando: false, errorEnlace: null })
-  void supabase.auth.signOut()
-}
-
-export async function cerrarSesion() {
-  await supabase.auth.signOut()
-}
+export const claveTemporalIngresada = () => claveTemporal
+export const abrirCambioClave = () => set({ cambiandoClave: true })
+export const cerrarCambioClave = () => set({ cambiandoClave: false })
 
 const suscribir = (fn: () => void) => {
   oyentes.add(fn)
@@ -110,20 +98,26 @@ export function useSesion(): EstadoSesion {
   return useSyncExternalStore(suscribir, leer, leer)
 }
 
-export function tokenSesion(): string {
-  return estado.sesion?.access_token ?? ''
-}
-
 const INACTIVIDAD_MS = 30 * 60 * 1000
 const AVISO_MS = 2 * 60 * 1000
+const LATIDO_MS = 4 * 60 * 1000
 
 const tiempoTexto = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} minuto${ms >= 120_000 ? 's' : ''}` : `${Math.round(ms / 1000)} segundos`)
 let ultimaActividad = Date.now()
+let ultimoLatido = Date.now()
 let avisado = false
 
 function registrarActividad() {
   ultimaActividad = Date.now()
   avisado = false
+  if (estado.perfil && Date.now() - ultimoLatido > LATIDO_MS) {
+    ultimoLatido = Date.now()
+    void pedir('/api/auth/latido', { method: 'POST' })
+      .then((r) => {
+        if (r.status === 401) void cerrarSesion('Tu sesión venció. Vuelve a iniciar sesión.')
+      })
+      .catch(() => {})
+  }
 }
 
 for (const evento of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart'] as const) {
@@ -135,7 +129,7 @@ function revisarInactividad() {
   const inactivo = Date.now() - ultimaActividad
   if (inactivo >= INACTIVIDAD_MS) {
     avisado = false
-    void supabase.auth.signOut().then(() => set({ error: `Tu sesión se cerró después de ${tiempoTexto(INACTIVIDAD_MS)} sin actividad.` }))
+    void cerrarSesion(`Tu sesión se cerró después de ${tiempoTexto(INACTIVIDAD_MS)} sin actividad.`)
   } else if (inactivo >= INACTIVIDAD_MS - AVISO_MS && !avisado) {
     avisado = true
     avisar({

@@ -1,5 +1,5 @@
 import { BarChart3, BookOpen, ClipboardCheck, Gauge, History, Home, ListChecks, Settings, Target, Users, type LucideIcon } from 'lucide-react'
-import type { Rol } from '../lib/supabase'
+import type { Rol } from '../lib/usuarios'
 
 export interface Pagina {
   id: string

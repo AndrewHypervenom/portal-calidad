@@ -6,12 +6,12 @@ import { RecuperarClave } from './RecuperarClave'
 const BASE = import.meta.env.BASE_URL
 
 export function Login() {
-  const { error, aviso, errorEnlace } = useSesion()
+  const { error, aviso } = useSesion()
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
   const [verClave, setVerClave] = useState(false)
   const [enviando, setEnviando] = useState(false)
-  const [vista, setVista] = useState<'login' | 'recuperar'>(errorEnlace ? 'recuperar' : 'login')
+  const [vista, setVista] = useState<'login' | 'recuperar'>('login')
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
@@ -21,7 +21,7 @@ export function Login() {
     setEnviando(false)
   }
 
-  if (vista === 'recuperar') return <RecuperarClave onVolver={() => setVista('login')} mensajeInicial={errorEnlace} />
+  if (vista === 'recuperar') return <RecuperarClave onVolver={() => setVista('login')} />
 
   const campo =
     'h-11 w-full rounded-xl border border-white/15 bg-[#0f1211] px-3.5 text-[15px] text-[#f4f8f6] outline-none placeholder:text-[#6f7a79] focus:border-[#10d451] focus:ring-2 focus:ring-[#10d451]/25'
