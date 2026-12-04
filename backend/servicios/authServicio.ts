@@ -96,6 +96,16 @@ export async function crearUsuario(d: { nombre: string; correo: string; rol: Usu
   return { id, claveTemporal: clave }
 }
 
+
+export function refrescarUsuario(usuarioId: string) {
+  olvidar(usuarioId)
+}
+
+export async function cerrarSesionesDe(usuarioId: string) {
+  await usuarios.borrarSesionesDe(usuarioId)
+  olvidar(usuarioId)
+}
+
 export async function restablecerClave(usuarioId: string) {
   const clave = temporal()
   await usuarios.cambiarClave(usuarioId, await cifrar(clave), true)

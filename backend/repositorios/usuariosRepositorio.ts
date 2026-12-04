@@ -71,3 +71,22 @@ export async function borrarSesionesDe(usuarioId: string, exceptoTokenHash = '')
 export async function limpiarSesionesVencidas(inactividadMin: number) {
   await consulta('delete from sesiones where vence_en < now() or ultimo_uso < now() - make_interval(mins => $1)', [inactividadMin])
 }
+
+export async function listar(): Promise<Usuario[]> {
+  const r = await consulta(`select ${COLUMNAS} from usuarios u order by u.activo desc, lower(u.nombre)`)
+  return r.rows.map(aUsuario)
+}
+
+export async function actualizar(id: string, d: { nombre: string; correo: string; rol: Usuario['rol']; analistaId: string | null; activo: boolean }) {
+  await consulta('update usuarios set nombre = $2, correo = $3, rol = $4, analista_id = $5, activo = $6, actualizado_en = now() where id = $1', [id, d.nombre, d.correo, d.rol, d.analistaId, d.activo])
+}
+
+export async function contarAdminsActivos() {
+  const r = await consulta<{ n: number }>(`select count(*)::int as n from usuarios where rol = 'admin' and activo`)
+  return r.rows[0].n
+}
+
+export async function usuarioDeAnalista(analistaId: string, exceptoId = '00000000-0000-0000-0000-000000000000') {
+  const r = await consulta<{ nombre: string }>('select nombre from usuarios where analista_id = $1 and id <> $2 limit 1', [analistaId, exceptoId])
+  return r.rows[0]?.nombre ?? null
+}

@@ -5,9 +5,10 @@ import { firmaPublica } from './rutas/firmaPublica'
 import { rutasFirmas } from './rutas/firmas'
 import { rutasPortal } from './rutas/portal'
 import type { Manejador } from './rutas/tipos'
+import { rutasUsuarios } from './rutas/usuarios'
 import { ErrorAuth, verificar } from './servicios/authServicio'
 
-const PRIVADAS: Manejador[] = [rutasPortal, rutasFirmas]
+const PRIVADAS: Manejador[] = [rutasPortal, rutasFirmas, rutasUsuarios]
 
 export async function api(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url || '/', 'http://localhost')
