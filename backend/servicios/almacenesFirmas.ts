@@ -1,6 +1,2 @@
-import { config } from '../config'
-import { crearFirmas } from '../../server/firmas.mjs'
-import { crearFirmasGuardadas } from '../../server/firmasGuardadas.mjs'
-
-export const enlaces = crearFirmas(config.dirDatos)
-export const firmasGuardadas = crearFirmasGuardadas(config.dirDatos)
+export * as enlaces from '../repositorios/enlacesRepositorio'
+export * as firmasGuardadas from '../repositorios/firmasGuardadasRepositorio'

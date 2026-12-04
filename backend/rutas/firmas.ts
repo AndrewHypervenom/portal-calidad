@@ -10,7 +10,7 @@ export const rutasFirmas: Manejador = async ({ req, res, url, usuario }) => {
 
   if (url.pathname === '/api/firmas/enlaces') {
     if (req.method === 'GET') {
-      json(res, 200, enlaces.listar(url.searchParams.get('documentoId') || ''))
+      json(res, 200, await enlaces.listar(url.searchParams.get('documentoId') || ''))
       return true
     }
     if (req.method === 'POST') {
@@ -24,31 +24,31 @@ export const rutasFirmas: Manejador = async ({ req, res, url, usuario }) => {
       if (!String(doc.campos?.[firmante.campoNombre] || '').trim()) {
         throw new ErrorHttp(400, `Escribe el nombre de ${firmante.corto.toLowerCase()} en el documento antes de generar su enlace.`)
       }
-      json(res, 200, enlaces.crear({ documentoId: doc.id, firmante: firmante.id, por: usuario.nombre }))
+      json(res, 200, await enlaces.crear({ documentoId: doc.id, firmante: firmante.id, por: usuario.nombre, porId: usuario.id }))
       return true
     }
   }
 
   const mRevocar = /^\/api\/firmas\/enlaces\/([\w-]+)$/.exec(url.pathname)
   if (mRevocar && req.method === 'DELETE') {
-    if (!enlaces.revocar(mRevocar[1])) throw new ErrorHttp(404, 'El enlace no existe o ya no está activo.')
+    if (!(await enlaces.revocar(mRevocar[1]))) throw new ErrorHttp(404, 'El enlace no existe o ya no está activo.')
     json(res, 200, { ok: true })
     return true
   }
 
   if (url.pathname === '/api/mi-firma') {
     if (req.method === 'GET') {
-      json(res, 200, firmasGuardadas.obtener(usuario.id))
+      json(res, 200, await firmasGuardadas.obtener(usuario.id))
       return true
     }
     if (req.method === 'PUT') {
-      const error = firmasGuardadas.guardar(usuario.id, (await leerCuerpo(req)).img)
+      const error = await firmasGuardadas.guardar(usuario.id, (await leerCuerpo(req)).img)
       if (error) throw new ErrorHttp(400, error)
-      json(res, 200, firmasGuardadas.obtener(usuario.id))
+      json(res, 200, await firmasGuardadas.obtener(usuario.id))
       return true
     }
     if (req.method === 'DELETE') {
-      firmasGuardadas.borrar(usuario.id)
+      await firmasGuardadas.borrar(usuario.id)
       json(res, 200, { ok: true })
       return true
     }
@@ -65,7 +65,7 @@ export const rutasFirmas: Manejador = async ({ req, res, url, usuario }) => {
     if (!usuario.analistaId || ev?.analistaId !== usuario.analistaId) {
       throw new ErrorHttp(403, 'Solo el analista que hizo la evaluación puede firmar este documento.')
     }
-    const guardada = firmasGuardadas.obtener(usuario.id)
+    const guardada = await firmasGuardadas.obtener(usuario.id)
     if (!guardada) throw new ErrorHttp(400, 'Primero sube tu firma en Mi perfil.')
     const analista = db.analistas.find((a) => a.id === usuario.analistaId)
     const ahora = new Date().toISOString()

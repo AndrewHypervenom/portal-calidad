@@ -17,9 +17,9 @@ export const firmaPublica: Manejador<Omit<Contexto, 'usuario' | 'token'>> = asyn
   const m = /^\/api\/firma-publica\/([A-Za-z0-9_-]{20,})$/.exec(url.pathname)
   if (!m) return false
 
-  const enlace = enlaces.buscar(m[1])
+  const enlace = await enlaces.buscar(m[1])
   const est = enlace ? enlaces.estado(enlace) : 'invalido'
-  if (est !== 'activo') throw new ErrorHttp(410, MENSAJES[est], { estado: est })
+  if (!enlace || est !== 'activo') throw new ErrorHttp(410, MENSAJES[est], { estado: est })
   const doc = estado().documentos.find((d) => d.id === enlace.documentoId) as Documento | undefined
   if (!doc || doc.anulado) throw new ErrorHttp(410, 'El documento ya no está disponible.', { estado: 'invalido' })
 
@@ -48,7 +48,7 @@ export const firmaPublica: Manejador<Omit<Contexto, 'usuario' | 'token'>> = asyn
     por: `${nombre} (firma por enlace)`,
     now: ahora,
   })
-  enlaces.marcarUsado(enlace, { ip: ipDe(req), dispositivo: String(req.headers['user-agent'] || '').slice(0, 300) })
+  await enlaces.marcarUsado(enlace, { ip: ipDe(req), dispositivo: String(req.headers['user-agent'] || '').slice(0, 300) })
   json(res, 200, { ok: true })
   return true
 }
