@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Bell, CalendarDays, Check, ChevronDown, Laptop, LogOut, Moon, MoreHorizontal, Plus, Search, Sun } from 'lucide-react'
+import { Bell, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Laptop, LogOut, Moon, MoreHorizontal, Plus, Search, Sun } from 'lucide-react'
 import { useRuta, ir, enlace, abrirPanel } from '../lib/router'
 import { useStore } from '../lib/store'
 import { setPrefs, temaEfectivo, usePrefs, type Tema } from '../lib/prefs'
@@ -11,7 +11,7 @@ import { planAbierto } from '../lib/plans'
 import { PAGINAS, paginasPara } from './navegacion'
 import { cerrarSesion, useSesion } from '../lib/sesion'
 import { NOMBRE_ROL } from '../lib/usuarios'
-import { Popover, OpcionMenu, TituloMenu } from './Popover'
+import { Popover, OpcionMenu } from './Popover'
 import { MiPerfil } from './MiPerfil'
 import { Avatar, Boton, Entrada, Segmentado, Tecla, cx } from './ui'
 
@@ -177,21 +177,49 @@ export function BotonAlertas() {
 
 const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 
+const ATAJOS: { p: Periodo; t: string }[] = [
+  { p: { tipo: 'semana', desplazamiento: 0 }, t: 'Esta semana' },
+  { p: { tipo: 'semana', desplazamiento: -1 }, t: 'Semana anterior' },
+  { p: { tipo: 'dias', dias: 30 }, t: 'Últimos 30 días' },
+  { p: { tipo: 'dias', dias: 90 }, t: 'Últimos 90 días' },
+  { p: { tipo: 'anio', anio: Number(hoyIso().slice(0, 4)) }, t: `Año ${hoyIso().slice(0, 4)}` },
+  { p: { tipo: 'todo' }, t: 'Todo' },
+]
+
+function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cx('h-7 rounded-full px-3 text-[12.5px] font-medium transition-colors', activo ? 'bg-accent text-on-accent' : 'bg-fill-2 text-ink hover:bg-fill')}
+    >
+      {children}
+    </button>
+  )
+}
+
 export function FiltroPeriodo({ compacto }: { compacto?: boolean }) {
   const { db, rango } = useVista()
   const prefs = usePrefs()
-  const [desde, setDesde] = useState(rango.desde.length === 10 && rango.desde > '2000' ? rango.desde : hoyIso())
-  const [hasta, setHasta] = useState(rango.hasta < '2999' ? rango.hasta : hoyIso())
-  const meses = mesesConDatos(db.evaluaciones)
-  const actual = claveMes(hoyIso())
-  if (!meses.includes(actual)) meses.unshift(actual)
-  const conteo = (m: string) => db.evaluaciones.filter((e) => e.fechaEvaluacion.startsWith(m)).length
+  const hoy = hoyIso()
+  const actual = claveMes(hoy)
+  const [desde, setDesde] = useState(rango.desde.length === 10 && rango.desde > '2000' ? rango.desde : hoy)
+  const [hasta, setHasta] = useState(rango.hasta < '2999' ? rango.hasta : hoy)
+  const [anio, setAnio] = useState(Number((rango.mes ?? actual).slice(0, 4)))
+  const conteo = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const e of db.evaluaciones) m.set(e.fechaEvaluacion.slice(0, 7), (m.get(e.fechaEvaluacion.slice(0, 7)) ?? 0) + 1)
+    return m
+  }, [db.evaluaciones])
+  const anios = mesesConDatos(db.evaluaciones).map((m) => Number(m.slice(0, 4)))
+  const primerAnio = Math.min(Number(actual.slice(0, 4)), ...anios)
+  const ultimoAnio = Number(actual.slice(0, 4))
   const elegir = (p: Periodo) => setPrefs({ periodo: claveTexto(p) })
   const clave = prefs.periodo
+  const mesActivo = (m: string) => clave === `mes:${m}` || (clave === '' && rango.mes === m)
   return (
     <Popover
       alinear="fin"
-      ancho={290}
+      ancho={312}
       disparador={(abierto, alternar) => (
         <button
           onClick={alternar}
@@ -207,51 +235,77 @@ export function FiltroPeriodo({ compacto }: { compacto?: boolean }) {
       )}
     >
       {(cerrar) => (
-        <>
-          <TituloMenu>Mes</TituloMenu>
-          {meses.slice(0, 12).map((m) => (
-            <OpcionMenu
-              key={m}
-              activo={clave === `mes:${m}` || (clave === '' && rango.mes === m)}
-              detalle={num(conteo(m))}
-              onClick={() => {
-                elegir({ tipo: 'mes', mes: m })
-                cerrar()
-              }}
-            >
-              {nombreMesCapital(m)}
-            </OpcionMenu>
-          ))}
-          <div className="my-1 h-px bg-line" />
-          {[
-            { p: { tipo: 'dias', dias: 30 } as Periodo, t: 'Últimos 30 días' },
-            { p: { tipo: 'dias', dias: 90 } as Periodo, t: 'Últimos 90 días' },
-            { p: { tipo: 'anio', anio: Number(hoyIso().slice(0, 4)) } as Periodo, t: `Año ${hoyIso().slice(0, 4)}` },
-            { p: { tipo: 'todo' } as Periodo, t: 'Todo el historial' },
-          ].map((x) => (
-            <OpcionMenu
-              key={x.t}
-              activo={clave === claveTexto(x.p)}
-              onClick={() => {
-                elegir(x.p)
-                cerrar()
-              }}
-            >
-              {x.t}
-            </OpcionMenu>
-          ))}
-          <div className="my-1 h-px bg-line" />
-          <TituloMenu>Rango personalizado</TituloMenu>
-          <div className="flex items-center gap-1.5 px-2 pb-2">
-            <Entrada type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="h-8 px-2 text-[12.5px]" aria-label="Desde" />
-            <span className="text-ink-3">–</span>
-            <Entrada type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="h-8 px-2 text-[12.5px]" aria-label="Hasta" />
+        <div className="flex flex-col gap-3 p-2">
+          <div className="flex flex-wrap gap-1.5">
+            {ATAJOS.map((x) => (
+              <Chip
+                key={x.t}
+                activo={clave === claveTexto(x.p)}
+                onClick={() => {
+                  elegir(x.p)
+                  cerrar()
+                }}
+              >
+                {x.t}
+              </Chip>
+            ))}
           </div>
-          <div className="px-2 pb-1">
+
+          <div className="h-px bg-line" />
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <button onClick={() => setAnio(anio - 1)} disabled={anio <= primerAnio} className="flex size-7 items-center justify-center rounded-full text-ink-2 hover:bg-hover disabled:opacity-30" aria-label="Año anterior">
+                <ChevronLeft className="size-4" />
+              </button>
+              <span className="text-[13px] font-semibold tabular">{anio}</span>
+              <button onClick={() => setAnio(anio + 1)} disabled={anio >= ultimoAnio} className="flex size-7 items-center justify-center rounded-full text-ink-2 hover:bg-hover disabled:opacity-30" aria-label="Año siguiente">
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {MESES_CORTOS.map((nombre, i) => {
+                const m = `${anio}-${String(i + 1).padStart(2, '0')}`
+                const n = conteo.get(m) ?? 0
+                const futuro = m > actual
+                const activo = mesActivo(m)
+                return (
+                  <button
+                    key={m}
+                    disabled={futuro}
+                    onClick={() => {
+                      elegir({ tipo: 'mes', mes: m })
+                      cerrar()
+                    }}
+                    title={`${nombreMesCapital(m)} · ${num(n)} evaluaciones`}
+                    className={cx(
+                      'flex h-11 flex-col items-center justify-center rounded-[10px] text-[12.5px] transition-colors disabled:opacity-30',
+                      activo ? 'bg-accent text-on-accent' : n ? 'bg-fill-2 text-ink hover:bg-fill' : 'text-ink-3 hover:bg-hover',
+                      m === actual && !activo && 'ring-1 ring-accent ring-inset',
+                    )}
+                  >
+                    <span className="font-medium">{nombre}</span>
+                    {n > 0 && <span className={cx('text-[10.5px] tabular', activo ? 'opacity-90' : 'text-ink-2')}>{num(n)}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="h-px bg-line" />
+
+          <div>
+            <p className="mb-1.5 text-[12px] font-medium text-ink-2">Rango personalizado</p>
+            <div className="grid grid-cols-[48px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
+              <label htmlFor="periodo-desde" className="text-[12px] text-ink-2">Desde</label>
+              <Entrada id="periodo-desde" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className="h-8 min-w-0 px-2 text-[12.5px]" />
+              <label htmlFor="periodo-hasta" className="text-[12px] text-ink-2">Hasta</label>
+              <Entrada id="periodo-hasta" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className="h-8 min-w-0 px-2 text-[12.5px]" />
+            </div>
             <Boton
               tam="sm"
-              variante="tinte"
-              className="w-full"
+              variante={clave.startsWith('rango:') ? 'primario' : 'tinte'}
+              className="mt-2 w-full"
               disabled={!desde || !hasta || hasta < desde}
               onClick={() => {
                 elegir({ tipo: 'rango', desde, hasta })
@@ -261,7 +315,7 @@ export function FiltroPeriodo({ compacto }: { compacto?: boolean }) {
               <Check className="size-3.5" /> Aplicar rango
             </Boton>
           </div>
-        </>
+        </div>
       )}
     </Popover>
   )
