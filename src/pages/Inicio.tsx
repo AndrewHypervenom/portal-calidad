@@ -13,6 +13,7 @@ import { EncabezadoPagina } from '../components/Layout'
 import { BarraApilada, GraficaLineas, ListaBarras, Medidor, Sparkline } from '../components/charts'
 import { Avatar, Boton, EncabezadoTarjeta, Insignia, NivelBadge, Puntaje, SemaforoPill, Tarjeta, Vacio, colorPuntaje, cx } from '../components/ui'
 import { FilaAlerta } from '../panels/PanelAlertas'
+import { TarjetaAsociados } from './ResumenAsociados'
 
 function TarjetaPendientes({ className }: { className?: string }) {
   const { alertas, atender, alta } = useAlertas()
@@ -353,6 +354,8 @@ export function Inicio() {
               </div>
             </Tarjeta>
           </div>
+
+          <TarjetaAsociados />
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <Tarjeta>

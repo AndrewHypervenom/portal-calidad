@@ -14,6 +14,7 @@ import { PanelEvaluacion } from './panels/PanelEvaluacion'
 import { PanelAgente } from './panels/PanelAgente'
 import { PanelPlan } from './panels/PanelPlan'
 import { PanelAnalista } from './panels/PanelAnalista'
+import { PanelReporte } from './panels/PanelReporte'
 import { PanelAlertas } from './panels/PanelAlertas'
 import { useSesion } from './lib/sesion'
 import { Login } from './pages/Login'
@@ -82,6 +83,8 @@ function Paneles() {
             return <PanelAnalista key={k} {...props} />
           case 'alertas':
             return <PanelAlertas key={k} {...props} />
+          case 'rep':
+            return <PanelReporte key={k} {...props} />
           case 'doc':
             return (
               <Suspense key={k} fallback={null}>
