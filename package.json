@@ -14,7 +14,8 @@
     "extraer": "python scripts/extraer_excel.py",
     "db:probar": "tsx backend/probarConexion.ts",
     "migrar:json": "tsx backend/herramientas/migrarJson.ts",
-    "usuario": "tsx backend/herramientas/usuario.ts"
+    "usuario": "tsx backend/herramientas/usuario.ts",
+    "limpiar:registros": "tsx backend/herramientas/limpiarRegistros.ts"
   },
   "engines": {
     "node": ">=18.18"

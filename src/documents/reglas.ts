@@ -20,6 +20,8 @@ export interface CampoDoc {
   ayuda?: string
   opciones?: string[]
   tipo?: 'time'
+  delColaborador?: boolean
+  siempre?: boolean
 }
 
 export const CAMPOS: Record<TipoDoc, CampoDoc[]> = {
@@ -35,12 +37,12 @@ export const CAMPOS: Record<TipoDoc, CampoDoc[]> = {
     { id: 'calificacion', etiqueta: 'Calificación' },
     { id: 'criterios', etiqueta: 'Criterios de la auditoría', multilinea: true },
     { id: 'areas', etiqueta: 'Áreas de oportunidad', multilinea: true },
-    { id: 'compromiso', etiqueta: 'Compromiso del agente', multilinea: true },
-    { id: 'porQue', etiqueta: '¿Por qué se generó este error en el proceso?', multilinea: true },
-    { id: 'desconocia', etiqueta: '¿Desconocía esta información?', opciones: ['Sí', 'No'], ayuda: 'Si responde “Sí”, la causa raíz sugerida es SABER.' },
+    { id: 'compromiso', etiqueta: 'Compromiso del agente', multilinea: true, delColaborador: true },
+    { id: 'porQue', etiqueta: '¿Por qué se generó este error en el proceso?', multilinea: true, delColaborador: true },
+    { id: 'desconocia', etiqueta: '¿Desconocía esta información?', opciones: ['Sí', 'No'], ayuda: 'Si responde “Sí”, la causa raíz sugerida es SABER.', delColaborador: true },
     { id: 'supervisor', etiqueta: 'Supervisor de operaciones' },
     { id: 'supCalidad', etiqueta: 'Supervisor de calidad' },
-    { id: 'cc', etiqueta: 'C.C. del colaborador' },
+    { id: 'cc', etiqueta: 'C.C. del colaborador', delColaborador: true, siempre: true },
   ],
   carta: [
     { id: 'fecha', etiqueta: 'Fecha de implementación' },
@@ -69,18 +71,39 @@ export const CAMPOS: Record<TipoDoc, CampoDoc[]> = {
   ],
 }
 
-export function camposFaltantes(doc: Documento, ev?: Evaluacion): { id: string; etiqueta: string }[] {
+export const FIRMANTE_QUE_RESPONDE: Partial<Record<TipoDoc, string>> = { retro: 'colaborador' }
+
+const PREFIJO_COMPROMISO = /^\s*me comprometo a\.*\s*/i
+
+function conHallazgo(ev?: Evaluacion) {
+  return ev ? Object.entries(ev.respuestas).some(([k, r]) => r === 'N' && k in ev.pesos) : true
+}
+
+export function preguntasColaborador(doc: Documento, ev?: Evaluacion): CampoDoc[] {
+  if (doc.tipo !== 'retro') return []
+  const hallazgo = conHallazgo(ev)
+  return CAMPOS.retro.filter((c) => c.delColaborador && (c.siempre || hallazgo))
+}
+
+export function normalizarRespuesta(c: CampoDoc, valor: string) {
+  const v = (valor ?? '').trim()
+  return c.id === 'cc' ? v.replace(/[.\s-]/g, '') : v
+}
+
+export function respuestaValida(c: CampoDoc, valor: string) {
+  const v = normalizarRespuesta(c, valor)
+  if (c.id === 'cc') return /^\d{5,12}$/.test(v)
+  if (c.opciones) return c.opciones.includes(v)
+  if (c.id === 'compromiso') return !!v.replace(PREFIJO_COMPROMISO, '').trim()
+  return !!v
+}
+
+export function camposFaltantes(doc: Documento, _ev?: Evaluacion): { id: string; etiqueta: string }[] {
   const c = doc.campos
   const vacio = (k: string) => !(c[k] ?? '').trim()
   const faltan: { id: string; etiqueta: string }[] = []
   const falta = (id: string, etiqueta: string) => faltan.push({ id, etiqueta })
   if (doc.tipo === 'retro') {
-    const conHallazgo = ev ? Object.entries(ev.respuestas).some(([k, r]) => r === 'N' && k in ev.pesos) : true
-    if (conHallazgo) {
-      if (!(c.compromiso ?? '').replace(/^\s*me comprometo a\.*\s*/i, '').trim()) falta('compromiso', 'Compromiso del agente')
-      if (vacio('porQue')) falta('porQue', '¿Por qué se generó este error?')
-      if (vacio('desconocia')) falta('desconocia', '¿Desconocía esta información?')
-    }
     if (vacio('supervisor')) falta('supervisor', 'Supervisor de operaciones')
   } else if (doc.tipo === 'carta') {
     if (vacio('incumplimientos')) falta('incumplimientos', 'Incumplimientos identificados')

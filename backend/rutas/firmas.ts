@@ -3,6 +3,7 @@ import { FIRMANTES, firmanteDe } from '../../src/shared/firmantes.js'
 import { ErrorHttp, json, leerCuerpo } from '../http'
 import { enlaces, firmasGuardadas } from '../servicios/almacenesFirmas'
 import { ejecutar, estado } from '../servicios/portalServicio'
+import { documentoVisible } from '../servicios/visibilidad'
 import type { Manejador } from './tipos'
 
 export const rutasFirmas: Manejador = async ({ req, res, url, usuario }) => {
@@ -10,13 +11,15 @@ export const rutasFirmas: Manejador = async ({ req, res, url, usuario }) => {
 
   if (url.pathname === '/api/firmas/enlaces') {
     if (req.method === 'GET') {
-      json(res, 200, await enlaces.listar(url.searchParams.get('documentoId') || ''))
+      const doc = db.documentos.find((d) => d.id === url.searchParams.get('documentoId'))
+      if (!doc || !documentoVisible(db, usuario, doc)) throw new ErrorHttp(404, 'El documento no existe.')
+      json(res, 200, await enlaces.listar(doc.id))
       return true
     }
     if (req.method === 'POST') {
       const cuerpo = await leerCuerpo(req)
       const doc = db.documentos.find((d) => d.id === cuerpo.documentoId)
-      if (!doc || doc.anulado) throw new ErrorHttp(404, 'El documento no existe o está anulado.')
+      if (!doc || doc.anulado || !documentoVisible(db, usuario, doc)) throw new ErrorHttp(404, 'El documento no existe o está anulado.')
       const firmante = firmanteDe(doc.tipo, String(cuerpo.firmante || ''))
       if (!firmante) throw new ErrorHttp(400, 'Ese firmante no existe en este documento.')
       if (firmante.analista) throw new ErrorHttp(400, 'El analista de calidad firma con su firma guardada, no por enlace.')

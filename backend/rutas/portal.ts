@@ -2,18 +2,19 @@ import { randomUUID } from 'node:crypto'
 import { OPS_SOLO_ADMIN } from '../servicios/permisos'
 import { ErrorHttp, hoyLocal, json, leerCuerpo } from '../http'
 import { ejecutar, estado, reiniciarDesdeSeed, suscribir, type Operacion } from '../servicios/portalServicio'
+import { verificarEscritura, vistaPara } from '../servicios/visibilidad'
 import type { Manejador } from './tipos'
 
 export const rutasPortal: Manejador = async ({ req, res, url, usuario }) => {
   const db = estado()
 
   if (req.method === 'GET' && url.pathname === '/api/salud') {
-    json(res, 200, { ok: true, rev: db.rev, evaluaciones: db.evaluaciones.length })
+    json(res, 200, { ok: true, rev: db.rev })
     return true
   }
 
   if (req.method === 'GET' && url.pathname === '/api/estado') {
-    json(res, 200, db)
+    json(res, 200, vistaPara(db, usuario))
     return true
   }
 
@@ -25,7 +26,7 @@ export const rutasPortal: Manejador = async ({ req, res, url, usuario }) => {
       'X-Accel-Buffering': 'no',
     })
     res.write(`retry: 3000\nevent: hola\ndata: ${JSON.stringify({ rev: db.rev })}\n\n`)
-    const quitar = suscribir(res)
+    const quitar = suscribir(res, usuario)
     const latido = setInterval(() => res.write(': latido\n\n'), 25000)
     req.on('close', () => {
       clearInterval(latido)
@@ -43,6 +44,7 @@ export const rutasPortal: Manejador = async ({ req, res, url, usuario }) => {
   if (req.method === 'POST' && url.pathname === '/api/op') {
     const cuerpo = await leerCuerpo(req)
     if (OPS_SOLO_ADMIN.has(cuerpo.op) && usuario.rol !== 'admin') throw new ErrorHttp(403, 'Tu rol no tiene permiso para esta acción.')
+    verificarEscritura(db, usuario, String(cuerpo.op), cuerpo.payload)
     let op: Operacion = {
       opId: String(cuerpo.opId || randomUUID()),
       op: String(cuerpo.op),

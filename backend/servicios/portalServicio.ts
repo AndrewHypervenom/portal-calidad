@@ -7,6 +7,8 @@ import { RAIZ, config } from '../config'
 import { transaccion } from '../db'
 import { hoyLocal } from '../http'
 import * as repositorio from '../repositorios/portalRepositorio'
+import type { Usuario } from '../rutas/tipos'
+import { opVisible } from './visibilidad'
 
 const RESPALDOS_A_CONSERVAR = 30
 const MASIVAS = new Set(['evaluaciones.importar', 'datos.restaurar'])
@@ -23,7 +25,7 @@ export interface MensajeOp {
 }
 
 let db: DB
-const suscriptores = new Set<ServerResponse>()
+const suscriptores = new Map<ServerResponse, Usuario>()
 let fila: Promise<unknown> = Promise.resolve()
 let ultimoRespaldo = ''
 
@@ -68,8 +70,9 @@ function respaldoDiario() {
 }
 
 function difundir(m: MensajeOp) {
-  const datos = `event: op\ndata: ${JSON.stringify(m)}\n\n`
-  for (const res of suscriptores) res.write(datos)
+  const completo = `event: op\ndata: ${JSON.stringify(m)}\n\n`
+  const soloRev = `event: rev\ndata: ${JSON.stringify({ rev: m.rev })}\n\n`
+  for (const [res, usuario] of suscriptores) res.write(opVisible(db, usuario, m.op, m.payload) ? completo : soloRev)
 }
 
 export function ejecutar(op: Operacion): Promise<MensajeOp> {
@@ -81,7 +84,7 @@ export function ejecutar(op: Operacion): Promise<MensajeOp> {
     await transaccion(async (c) => {
       if (op.op === 'datos.restaurar') await repositorio.guardarTodo(c, despues)
       else await repositorio.guardarCambios(c, antes, despues)
-            await repositorio.registrarOperacion(c, { rev: despues.rev, opId: op.opId, op: op.op, por: op.por, usuarioId: op.usuarioId ?? null, payload: MASIVAS.has(op.op) ? undefined : r.payload })
+      await repositorio.registrarOperacion(c, { rev: despues.rev, opId: op.opId, op: op.op, por: op.por, usuarioId: op.usuarioId ?? null, payload: MASIVAS.has(op.op) ? undefined : r.payload })
     })
     db = despues
     const mensaje: MensajeOp = { rev: db.rev, opId: op.opId, op: op.op, payload: r.payload, por: op.por, now: op.now }
@@ -92,8 +95,8 @@ export function ejecutar(op: Operacion): Promise<MensajeOp> {
   return tarea
 }
 
-export function suscribir(res: ServerResponse) {
-  suscriptores.add(res)
+export function suscribir(res: ServerResponse, usuario: Usuario) {
+  suscriptores.set(res, usuario)
   return () => {
     suscriptores.delete(res)
   }

@@ -9,7 +9,7 @@ import { calcularAlertas } from '../src/lib/alertas'
 import { calcularKpis } from '../src/lib/kpis'
 import { planSemanal } from '../src/lib/muestreo'
 import { matrizProcesoTipo, porAgente, promedio } from '../src/lib/analytics'
-import { camposFaltantes } from '../src/documents/reglas'
+import { CAMPOS, camposFaltantes, preguntasColaborador, respuestaValida } from '../src/documents/reglas'
 import type { DB, Documento, Evaluacion, Resp } from '../src/lib/types'
 
 const seed = JSON.parse(readFileSync(new URL('../public/seed.json', import.meta.url), 'utf8'))
@@ -96,13 +96,20 @@ describe('firmas y feedback', () => {
     expect(db.actividad[0].accion).toBe('Firma retirada')
   })
 
-  it('“Falta llenar”: la retroalimentación con hallazgos exige compromiso, causa y si desconocía la información', () => {
+  it('la retroalimentación con hallazgos le pide al colaborador compromiso, causa y si desconocía la información', () => {
     const db = base()
     const ev = evaluacion(db, '2026-10-05')
-    expect(camposFaltantes(retro(ev), ev).map((f) => f.id)).toEqual(['compromiso', 'porQue', 'desconocia'])
-    expect(camposFaltantes(retro(ev, { compromiso: 'Me comprometo a cerrar Falcon correctamente', porQue: 'Desconocía el cierre', desconocia: 'Sí' }), ev)).toEqual([])
+    expect(camposFaltantes(retro(ev), ev)).toEqual([])
+    expect(preguntasColaborador(retro(ev), ev).map((p) => p.id)).toEqual(['compromiso', 'porQue', 'desconocia', 'cc'])
+    const [compromiso, , desconocia, cc] = CAMPOS.retro.filter((c) => c.delColaborador)
+    expect(respuestaValida(cc, '1.023.456.789')).toBe(true)
+    expect(respuestaValida(cc, '12a45')).toBe(false)
+    expect(respuestaValida(compromiso, 'Me comprometo a ')).toBe(false)
+    expect(respuestaValida(compromiso, 'Me comprometo a cerrar Falcon correctamente')).toBe(true)
+    expect(respuestaValida(desconocia, 'Tal vez')).toBe(false)
+    expect(camposFaltantes(retro(ev, { supervisor: '' }), ev).map((f) => f.id)).toEqual(['supervisor'])
     const perfecta = { ...ev, respuestas: Object.fromEntries(Object.keys(ev.respuestas).map((k) => [k, 'S' as Resp])) }
-    expect(camposFaltantes(retro(perfecta), perfecta)).toEqual([])
+    expect(preguntasColaborador(retro(perfecta), perfecta).map((p) => p.id)).toEqual(['cc'])
   })
 })
 
@@ -111,7 +118,7 @@ describe('centro de alertas', () => {
     let db = base()
     const ev = evaluacion(db, sumarDias(HOY, -3))
     db = op(db, 'evaluacion.guardar', ev)
-    db = op(db, 'documento.guardar', retro(ev))
+    db = op(db, 'documento.guardar', retro(ev, { supervisor: '' }))
     let alertas = calcularAlertas(db, derivarPlanes(db, HOY), HOY, new Date('2026-10-05T18:00:00Z'))
     const fb = alertas.find((a) => a.id === `feedback:${ev.id}`)
     expect(fb?.gravedad).toBe('alta')

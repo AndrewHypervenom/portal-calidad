@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Documento } from '../../src/lib/types'
 import { firmanteDe } from '../../src/shared/firmantes.js'
+import { FIRMANTE_QUE_RESPONDE, normalizarRespuesta, preguntasColaborador, respuestaValida } from '../../src/documents/reglas'
 import { ErrorHttp, ipDe, json, leerCuerpo } from '../http'
 import { enlaces } from '../servicios/almacenesFirmas'
 import { ejecutar, estado } from '../servicios/portalServicio'
@@ -23,8 +24,11 @@ export const firmaPublica: Manejador<Omit<Contexto, 'usuario' | 'token'>> = asyn
   const doc = estado().documentos.find((d) => d.id === enlace.documentoId) as Documento | undefined
   if (!doc || doc.anulado) throw new ErrorHttp(410, 'El documento ya no está disponible.', { estado: 'invalido' })
 
+  const ev = estado().evaluaciones.find((e) => e.id === doc.evaluacionId)
+  const preguntas = FIRMANTE_QUE_RESPONDE[doc.tipo] === enlace.firmante ? preguntasColaborador(doc, ev) : []
+
   if (req.method === 'GET') {
-    json(res, 200, { doc, firmante: enlace.firmante, venceEn: enlace.venceEn })
+    json(res, 200, { doc, firmante: enlace.firmante, venceEn: enlace.venceEn, preguntas })
     return true
   }
   if (req.method !== 'POST') throw new ErrorHttp(405, 'Método no permitido')
@@ -38,13 +42,19 @@ export const firmaPublica: Manejador<Omit<Contexto, 'usuario' | 'token'>> = asyn
     throw new ErrorHttp(400, nombre ? 'Dibuja o sube tu firma.' : 'El documento no tiene tu nombre. Pide al área de Calidad que lo complete.')
   }
   if (doc.firmas?.[enlace.firmante]) throw new ErrorHttp(409, 'Este documento ya tiene tu firma.')
+  const respuestas: Record<string, string> = {}
+  for (const p of preguntas) {
+    const valor = normalizarRespuesta(p, String(cuerpo.respuestas?.[p.id] ?? '')).slice(0, 2000)
+    if (!respuestaValida(p, valor)) throw new ErrorHttp(400, `Responde: ${p.etiqueta}`)
+    respuestas[p.id] = valor
+  }
 
   const ahora = new Date().toISOString()
   const firma = { nombre, img, fecha: ahora, via: 'enlace', metodo, ...(comentario ? { comentario } : {}) }
   await ejecutar({
     opId: randomUUID(),
     op: 'documento.guardar',
-    payload: { ...doc, firmas: { ...(doc.firmas || {}), [enlace.firmante]: firma } },
+    payload: { ...doc, campos: { ...doc.campos, ...respuestas }, firmas: { ...(doc.firmas || {}), [enlace.firmante]: firma } },
     por: `${nombre} (firma por enlace)`,
     now: ahora,
   })

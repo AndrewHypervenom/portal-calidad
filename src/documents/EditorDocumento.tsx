@@ -192,6 +192,18 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
             <div className="flex flex-col gap-3">
               {CAMPOS[doc.tipo].map((c) => {
                 const pendiente = !bloqueado && faltan.some((f) => f.id === c.id)
+                if (c.delColaborador) {
+                  const valor = (campos[c.id] ?? '').trim()
+                  return (
+                    <Campo key={c.id} etiqueta={c.etiqueta}>
+                      {valor && !/^me comprometo a\.*$/i.test(valor) ? (
+                        <p className="rounded-[12px] bg-surface-2 px-3 py-2 text-[13px] whitespace-pre-line">{valor}</p>
+                      ) : (
+                        <p className="rounded-[12px] border border-dashed border-line px-3 py-2 text-[12.5px] text-ink-3">Lo completa el colaborador al firmar por enlace.</p>
+                      )}
+                    </Campo>
+                  )
+                }
                 return (
                   <Campo
                     key={c.id}

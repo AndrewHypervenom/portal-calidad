@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2 } from 'lucide-react'
 import type { Documento } from '../lib/types'
+import { respuestaValida, type CampoDoc } from '../documents/reglas'
 import { Papel } from '../documents/Papel'
 import { PadFirma } from '../documents/PadFirma'
 import { SubirFirma } from '../documents/SubirFirma'
 import { FIRMANTES, NOMBRE_DOC } from '../documents/plantillas'
 import { Marca } from '../components/Layout'
-import { AreaTexto, Campo, Cargando, Segmentado } from '../components/ui'
+import { AreaTexto, Campo, Cargando, Entrada, Segmentado } from '../components/ui'
 
 type Estado =
   | { fase: 'cargando' }
   | { fase: 'error'; mensaje: string }
-  | { fase: 'listo'; doc: Documento; firmante: string; venceEn: string }
+  | { fase: 'listo'; doc: Documento; firmante: string; venceEn: string; preguntas: CampoDoc[] }
   | { fase: 'firmado' }
 
 
@@ -22,12 +23,16 @@ export function FirmaPublica({ token }: { token: string }) {
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState('')
   const [metodo, setMetodo] = useState<'dibujo' | 'imagen'>('dibujo')
+  const [respuestas, setRespuestas] = useState<Record<string, string>>({})
 
   useEffect(() => {
     fetch(`/api/firma-publica/${token}`, { cache: 'no-store' })
       .then(async (r) => {
         const c = await r.json()
-        setEstado(r.ok ? { fase: 'listo', doc: c.doc, firmante: c.firmante, venceEn: c.venceEn } : { fase: 'error', mensaje: c.error })
+        if (!r.ok) return setEstado({ fase: 'error', mensaje: c.error })
+        const preguntas: CampoDoc[] = c.preguntas ?? []
+        setRespuestas(Object.fromEntries(preguntas.map((p) => [p.id, c.doc.campos?.[p.id] ?? ''])))
+        setEstado({ fase: 'listo', doc: c.doc, firmante: c.firmante, venceEn: c.venceEn, preguntas })
       })
       .catch(() => setEstado({ fase: 'error', mensaje: 'No se pudo conectar con el portal. Intenta de nuevo en unos minutos.' }))
   }, [token])
@@ -39,7 +44,7 @@ export function FirmaPublica({ token }: { token: string }) {
       const r = await fetch(`/api/firma-publica/${token}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nombre, img, comentario, metodo }),
+        body: JSON.stringify({ nombre, img, comentario, metodo, respuestas }),
       })
       const c = await r.json()
       if (!r.ok) throw new Error(c.error)
@@ -53,6 +58,10 @@ export function FirmaPublica({ token }: { token: string }) {
 
   const firmanteActual = estado.fase === 'listo' ? FIRMANTES[estado.doc.tipo].find((f) => f.id === estado.firmante) : undefined
   const nombreSugerido = estado.fase === 'listo' && firmanteActual ? (estado.doc.campos[firmanteActual.campoNombre] ?? '') : ''
+  const preguntas = estado.fase === 'listo' ? estado.preguntas : []
+  const pendientes = preguntas.filter((p) => !respuestaValida(p, respuestas[p.id] ?? ''))
+  const listo = leido && pendientes.length === 0
+  const responder = (id: string, valor: string) => setRespuestas((r) => ({ ...r, [id]: valor }))
 
   return (
     <div className="min-h-dvh px-4 py-8">
@@ -88,7 +97,7 @@ export function FirmaPublica({ token }: { token: string }) {
             </p>
 
             <div className="overflow-x-auto">
-              <Papel doc={estado.doc} />
+              <Papel doc={{ ...estado.doc, campos: { ...estado.doc.campos, ...respuestas } }} />
             </div>
 
             <section className="mx-auto flex w-full max-w-[560px] flex-col gap-4 rounded-[22px] bg-elevated p-6 shadow-pop">
@@ -97,13 +106,39 @@ export function FirmaPublica({ token }: { token: string }) {
                 <span>Leí el documento completo.</span>
               </label>
 
+              {preguntas.length > 0 && (
+                <div className="flex flex-col gap-3 border-t border-line pt-4">
+                  <div>
+                    <h2 className="text-[15px] font-semibold">Tus datos y respuestas</h2>
+                    <p className="text-[13px] text-ink-2">Complétalos con tus palabras. Quedan escritos en el formato junto a tu firma.</p>
+                  </div>
+                  {preguntas.map((p) => (
+                    <Campo key={p.id} etiqueta={p.id === 'cc' ? 'Número de cédula' : p.etiqueta} htmlFor={`p-${p.id}`} ayuda={p.id === 'cc' ? 'Solo números, sin puntos.' : undefined}>
+                      {p.id === 'cc' ? (
+                        <Entrada id={`p-${p.id}`} inputMode="numeric" autoComplete="off" maxLength={15} value={respuestas[p.id] ?? ''} onChange={(e) => responder(p.id, e.target.value)} />
+                      ) : p.opciones ? (
+                        <Segmentado<string>
+                          completo
+                          etiqueta={p.etiqueta}
+                          valor={respuestas[p.id] ?? ''}
+                          onChange={(v) => responder(p.id, v)}
+                          opciones={p.opciones.map((o) => ({ valor: o, etiqueta: o }))}
+                        />
+                      ) : (
+                        <AreaTexto id={`p-${p.id}`} rows={3} maxLength={2000} value={respuestas[p.id] ?? ''} onChange={(e) => responder(p.id, e.target.value)} />
+                      )}
+                    </Campo>
+                  ))}
+                </div>
+              )}
+
               <Campo etiqueta="Comentario u observación (opcional)" htmlFor="comentario" ayuda="Si no estás de acuerdo con algo, puedes dejarlo escrito aquí. Quedará registrado junto a tu firma.">
                 <AreaTexto id="comentario" rows={3} maxLength={1000} value={comentario} onChange={(e) => setComentario(e.target.value)} />
               </Campo>
 
               {error && <p className="text-[13px] text-bad-ink">{error}</p>}
 
-              {leido ? (
+              {listo ? (
                 enviando ? (
                   <Cargando texto="Guardando tu firma…" />
                 ) : (
@@ -140,7 +175,9 @@ export function FirmaPublica({ token }: { token: string }) {
                   </>
                 )
               ) : (
-                <p className="text-[13px] text-ink-3">Marca la casilla para habilitar la firma.</p>
+                <p className="text-[13px] text-ink-3">
+                  {pendientes.length ? `Responde ${pendientes.length === 1 ? 'la pregunta' : `las ${pendientes.length} preguntas`} y marca la casilla para habilitar la firma.` : 'Marca la casilla para habilitar la firma.'}
+                </p>
               )}
             </section>
           </>

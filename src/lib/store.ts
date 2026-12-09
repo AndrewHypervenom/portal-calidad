@@ -95,6 +95,7 @@ class Store {
   private sondeo: ReturnType<typeof setInterval> | null = null
   private temporizador: ReturnType<typeof setTimeout> | null = null
   private recargando = false
+  private recargaPendiente = false
   por = ''
 
   subscribe = (fn: () => void) => {
@@ -143,6 +144,10 @@ class Store {
       this.detenerSondeo()
       const { rev } = JSON.parse((e as MessageEvent).data)
       this.set({ conexion: 'en-linea' })
+      if (rev !== this.estado.db?.rev) void this.recargar()
+    })
+    es.addEventListener('rev', (e) => {
+      const { rev } = JSON.parse((e as MessageEvent).data)
       if (rev !== this.estado.db?.rev) void this.recargar()
     })
     es.addEventListener('op', (e) => {
@@ -196,13 +201,21 @@ class Store {
   }
 
   async recargar() {
-    if (this.estado.modo !== 'servidor' || this.recargando) return
+    if (this.estado.modo !== 'servidor') return
+    if (this.recargando) {
+      this.recargaPendiente = true
+      return
+    }
     this.recargando = true
     try {
       const r = await fetch('/api/estado', { cache: 'no-store' })
       if (r.ok) this.set({ db: (await r.json()) as DB })
     } finally {
       this.recargando = false
+      if (this.recargaPendiente) {
+        this.recargaPendiente = false
+        void this.recargar()
+      }
     }
   }
 
