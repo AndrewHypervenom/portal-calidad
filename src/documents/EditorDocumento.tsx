@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Ban, FileDown, Lock, Printer, RotateCcw, Trash2 } from 'lucide-react'
 import type { Documento } from '../lib/types'
-import { useDb, store } from '../lib/store'
+import { useDb, useDbCompleta, store } from '../lib/store'
 import { abrirPanel, cerrarPanel } from '../lib/router'
 import { derivarPlanes } from '../lib/plans'
 import { hoyIso } from '../lib/dates'
@@ -32,7 +32,8 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
     }
   }, [doc])
 
-  const plan = useMemo(() => (doc ? derivarPlanes(db, hoyIso()).planPorEval.get(doc.evaluacionId) : undefined), [db, doc])
+  const completa = useDbCompleta()
+  const plan = useMemo(() => (doc ? derivarPlanes(completa, hoyIso()).planPorEval.get(doc.evaluacionId) : undefined), [completa, doc])
   if (!doc)
     return (
       <Hoja titulo="Documento no encontrado" onCerrar={cerrarPanel} profundidad={profundidad} arriba={arriba}>

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { aplicar, crearDbDesdeSeed, migrarDb } from '../shared/reducer.js'
 import type { DB, Documento, OpName } from './types'
 import { uid } from './format'
-import { cerrarSesion } from './sesion'
+import { cerrarSesion, useSesion } from './sesion'
 import { avisar } from '../components/feedback'
 import { abrirPanel } from './router'
 import { NOMBRE_DOC } from '../documents/reglas'
@@ -274,8 +274,28 @@ export function useStore(): EstadoStore {
   return useSyncExternalStore(store.subscribe, store.get, store.get)
 }
 
-export function useDb(): DB {
+export function useDbCompleta(): DB {
   const { db } = useStore()
   if (!db) throw new Error('Base de datos no cargada')
   return db
+}
+
+export function useAnalistaPropio(): string | null {
+  const { perfil } = useSesion()
+  return perfil?.rol === 'analista' ? (perfil.analista_id ?? '') : null
+}
+
+const vistasPropias = new WeakMap<DB, { analistaId: string; db: DB }>()
+
+export function soloPropias(db: DB, analistaId: string | null): DB {
+  if (analistaId === null) return db
+  const hit = vistasPropias.get(db)
+  if (hit && hit.analistaId === analistaId) return hit.db
+  const propia = { ...db, evaluaciones: db.evaluaciones.filter((e) => e.analistaId === analistaId) }
+  vistasPropias.set(db, { analistaId, db: propia })
+  return propia
+}
+
+export function useDb(): DB {
+  return soloPropias(useDbCompleta(), useAnalistaPropio())
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CircleSlash, FileSpreadsheet, MessageSquareText, Pencil, Printer, ShieldAlert, Trash2, X } from 'lucide-react'
-import { useDb, store } from '../lib/store'
+import { useDb, useDbCompleta, store } from '../lib/store'
 import { abrirPanel, cerrarPanel, ir } from '../lib/router'
 import { bloquesDeCedula, cedulaPorId } from '../lib/catalog'
 import { calificarEvaluacion, semaforoDe, etiquetaResultado } from '../lib/scoring'
@@ -23,7 +23,8 @@ export function PanelEvaluacion({ id, profundidad, arriba }: { id: string; profu
   const ev = db.evaluaciones.find((e) => e.id === id)
   const [soloFallas, setSoloFallas] = useState(false)
   const [imprimiendo, setImprimiendo] = useState(false)
-  const derivados = useMemo(() => derivarPlanes(db, hoyIso()), [db])
+  const completa = useDbCompleta()
+  const derivados = useMemo(() => derivarPlanes(completa, hoyIso()), [completa])
   if (!ev)
     return (
       <Hoja titulo="Evaluación no encontrada" onCerrar={cerrarPanel} profundidad={profundidad} arriba={arriba}>
