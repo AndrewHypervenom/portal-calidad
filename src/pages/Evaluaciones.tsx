@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Download, FileSignature, Filter, ListChecks, Search, ShieldAlert, X } from 'lucide-react'
 import type { Evaluacion } from '../lib/types'
 import { useVista } from '../lib/vista'
+import { useAnalistaPropio } from '../lib/store'
 import { abrirPanel, ir, setParams, useRuta } from '../lib/router'
 import { cedulaPorId } from '../lib/catalog'
 import { semaforoDe } from '../lib/scoring'
 import { evaluacionesDeDoc } from '../lib/plans'
-import { fechaConDia, fechaCorta } from '../lib/dates'
+import { fechaConDia, fechaCorta, fechaLarga } from '../lib/dates'
 import { duracion, nombreCorto, normalizar, num, pct } from '../lib/format'
 import { exportarLibro, hojasEvaluaciones } from '../lib/excel'
 import { EncabezadoPagina } from '../components/Layout'
@@ -27,6 +28,7 @@ export function Evaluaciones() {
   const res = (ruta.params.get('critico') === '1' ? 'critico' : ruta.params.get('res') ?? 'todas') as FiltroRes
   const [orden, setOrden] = useState<{ campo: Orden; desc: boolean }>({ campo: 'fecha', desc: true })
   const [limite, setLimite] = useState(80)
+  const propio = useAnalistaPropio()
 
   const filtradas = useMemo(() => {
     const n = normalizar(q)
@@ -66,9 +68,25 @@ export function Evaluaciones() {
     return m
   }, [db.documentos])
 
+  const nombreAnalistaF = analista ? (db.analistas.find((a) => a.id === analista)?.nombre ?? analista) : propio !== null ? 'Mis evaluaciones' : 'Todos los analistas'
+  const nombreCedulaF = cedula ? (db.catalogo.cedulas.find((c) => c.id === cedula)?.nombre ?? cedula) : 'Todas las cédulas'
+  const alcance = `${rango.etiqueta} · ${nombreAnalistaF} · ${nombreCedulaF}`
+
   const exportar = async () => {
+    const filtros = [
+      { Filtro: 'Periodo', Valor: `${rango.etiqueta} (${fechaLarga(rango.desde)} a ${fechaLarga(rango.hasta)})` },
+      { Filtro: 'Analista', Valor: nombreAnalistaF },
+      { Filtro: 'Cédula', Valor: nombreCedulaF },
+      ...(semana ? [{ Filtro: 'Semana del mes', Valor: `Semana ${semana}` }] : []),
+      ...(rubroTexto ? [{ Filtro: 'Rubro', Valor: rubroTexto }] : []),
+      ...(res !== 'todas' ? [{ Filtro: 'Resultado', Valor: res === 'critico' ? 'Con error crítico' : res }] : []),
+      ...(q ? [{ Filtro: 'Búsqueda', Valor: q }] : []),
+      { Filtro: 'Evaluaciones exportadas', Valor: String(filtradas.length) },
+      { Filtro: 'Generado', Valor: new Date().toLocaleString('es-CO') },
+    ]
+    const partes = [rango.desde, rango.hasta, analista && normalizar(nombreAnalistaF).replace(/\s+/g, '-'), cedula && normalizar(nombreCedulaF).replace(/\s+/g, '-')].filter(Boolean)
     try {
-      await exportarLibro(`evaluaciones-${rango.etiqueta.replace(/\s+/g, '-').toLowerCase()}`, hojasEvaluaciones(db, filtradas))
+      await exportarLibro(`evaluaciones-${partes.join('_')}`, [{ nombre: 'Filtros', filas: filtros, anchos: { Filtro: 24, Valor: 60 } }, ...hojasEvaluaciones(db, filtradas)])
       avisar({ tipo: 'exito', titulo: 'Excel descargado', texto: `${filtradas.length} evaluaciones` })
     } catch (err) {
       avisar({ tipo: 'error', titulo: 'No se pudo exportar', texto: String(err) })
@@ -91,8 +109,8 @@ export function Evaluaciones() {
         subtitulo={`${num(filtradas.length)} de ${num(evals.length)} en ${rango.etiqueta.toLowerCase()}`}
         acciones={
           <>
-            <Boton tam="sm" icono={<Download className="size-4" />} onClick={exportar}>
-              Exportar a Excel
+            <Boton tam="sm" icono={<Download className="size-4" />} onClick={exportar} disabled={!filtradas.length} title={`Se exporta: ${alcance}. Cambia el periodo arriba (mes o rango de fechas) y los filtros de cédula y analista.`}>
+              Exportar {num(filtradas.length)} a Excel
             </Boton>
           </>
         }
@@ -114,14 +132,18 @@ export function Evaluaciones() {
               </option>
             ))}
           </Selector>
-          <Selector value={analista} onChange={(e) => setParams({ analista: e.target.value })} className="w-[190px]" aria-label="Analista">
-            <option value="">Todos los analistas</option>
-            {db.analistas.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.corto}
-              </option>
-            ))}
-          </Selector>
+          {propio === null && (
+            <Selector value={analista} onChange={(e) => setParams({ analista: e.target.value })} className="w-[190px]" aria-label="Analista">
+              <option value="">Todos los analistas</option>
+              {db.analistas
+                .filter((a) => a.activo || a.id === analista || evals.some((e) => e.analistaId === a.id))
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.corto}
+                  </option>
+                ))}
+            </Selector>
+          )}
           {rango.mes && (
             <Selector value={semana} onChange={(e) => setParams({ semana: e.target.value })} className="w-[130px]" aria-label="Semana">
               <option value="">Semana</option>

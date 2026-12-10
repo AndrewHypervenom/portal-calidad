@@ -63,6 +63,12 @@ export async function listar(documentoId: string) {
   return r.rows.map((f) => publico(aEnlace(f)))
 }
 
+export async function documentoDe(id: string): Promise<string | null> {
+  if (!ES_UUID.test(id)) return null
+  const r = await consulta<{ documento_id: string }>('select documento_id from enlaces_firma where id = $1', [id])
+  return r.rows[0]?.documento_id ?? null
+}
+
 export async function revocar(id: string) {
   if (!ES_UUID.test(id)) return false
   const r = await consulta(`update enlaces_firma set revocado_en = now() where id = $1 and ${ACTIVO}`, [id])

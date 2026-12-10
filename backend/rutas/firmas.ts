@@ -34,7 +34,9 @@ export const rutasFirmas: Manejador = async ({ req, res, url, usuario }) => {
 
   const mRevocar = /^\/api\/firmas\/enlaces\/([\w-]+)$/.exec(url.pathname)
   if (mRevocar && req.method === 'DELETE') {
-    if (!(await enlaces.revocar(mRevocar[1]))) throw new ErrorHttp(404, 'El enlace no existe o ya no está activo.')
+    const documentoId = await enlaces.documentoDe(mRevocar[1])
+    const doc = db.documentos.find((d) => d.id === documentoId)
+    if (!doc || !documentoVisible(db, usuario, doc) || !(await enlaces.revocar(mRevocar[1]))) throw new ErrorHttp(404, 'El enlace no existe o ya no está activo.')
     json(res, 200, { ok: true })
     return true
   }

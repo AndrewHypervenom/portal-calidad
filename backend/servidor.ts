@@ -25,11 +25,25 @@ const TIPOS: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 }
 
+const NO_PUBLICOS = new Set(['/seed.json'])
+
+const SEGURIDAD = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "frame-ancestors 'none'",
+  'Referrer-Policy': 'no-referrer',
+}
+
+function responder(res: http.ServerResponse, status: number) {
+  res.writeHead(status, SEGURIDAD)
+  res.end()
+}
+
 function servirArchivo(res: http.ServerResponse, archivo: string, cacheLarga: boolean) {
   res.writeHead(200, {
     'Content-Type': TIPOS[path.extname(archivo).toLowerCase()] || 'application/octet-stream',
     'Cache-Control': cacheLarga ? 'public, max-age=31536000, immutable' : 'no-cache',
-    'X-Content-Type-Options': 'nosniff',
+    ...SEGURIDAD,
   })
   fs.createReadStream(archivo).pipe(res)
 }
@@ -53,16 +67,16 @@ async function arrancar() {
   const servidor = http.createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://localhost')
     if (url.pathname.startsWith('/api/')) return void api(req, res)
-    if (config.soloApi) {
-      res.writeHead(404)
-      return res.end()
+    if (config.soloApi) return responder(res, 404)
+    let ruta: string
+    try {
+      ruta = decodeURIComponent(url.pathname)
+    } catch {
+      return responder(res, 400)
     }
-    const ruta = decodeURIComponent(url.pathname)
+    if (NO_PUBLICOS.has(ruta.toLowerCase())) return responder(res, 404)
     const destino = path.normalize(path.join(DIST, ruta))
-    if (!destino.startsWith(DIST)) {
-      res.writeHead(403)
-      return res.end()
-    }
+    if (destino !== DIST && !destino.startsWith(DIST + path.sep)) return responder(res, 403)
     if (ruta !== '/' && fs.existsSync(destino) && fs.statSync(destino).isFile()) return servirArchivo(res, destino, ruta.startsWith('/assets/'))
     servirArchivo(res, path.join(DIST, 'index.html'), false)
   })

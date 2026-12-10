@@ -30,7 +30,7 @@ export async function api(req: IncomingMessage, res: ServerResponse) {
   } catch (err) {
     if (err instanceof ErrorHttp) return json(res, err.status, { error: err.message, ...err.extra })
     if (err instanceof ErrorAuth) return json(res, err.status, { error: err.message })
-    console.error('[api]', err)
-    json(res, 500, { error: err instanceof Error ? err.message : String(err) })
+    console.error('[api]', req.method, url.pathname, err)
+    json(res, 500, { error: 'Ocurrió un error interno. Intenta de nuevo o avisa al administrador.' })
   }
 }
