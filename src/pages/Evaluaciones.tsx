@@ -12,10 +12,18 @@ import { duracion, nombreCorto, normalizar, num, pct } from '../lib/format'
 import { exportarLibro, hojasEvaluaciones } from '../lib/excel'
 import { EncabezadoPagina } from '../components/Layout'
 import { avisar } from '../components/feedback'
-import { Boton, Entrada, Insignia, NivelBadge, Puntaje, SemaforoPill, Segmentado, Selector, Tarjeta, Vacio, cx } from '../components/ui'
+import { Boton, Entrada, Insignia, NivelBadge, Puntaje, SemaforoPill, Selector, Tarjeta, Vacio, cx } from '../components/ui'
 
 type Orden = 'fecha' | 'agente' | 'puntaje' | 'cedula' | 'analista' | 'folio'
 type FiltroRes = 'todas' | 'verde' | 'amarillo' | 'rojo' | 'critico'
+
+const RESULTADOS: { valor: FiltroRes; etiqueta: string; color?: string }[] = [
+  { valor: 'todas', etiqueta: 'Todas' },
+  { valor: 'verde', etiqueta: 'En meta', color: 'var(--good)' },
+  { valor: 'amarillo', etiqueta: 'En riesgo', color: 'var(--warn)' },
+  { valor: 'rojo', etiqueta: 'Bajo', color: 'var(--bad)' },
+  { valor: 'critico', etiqueta: 'Error crítico', color: 'var(--bad-ink)' },
+]
 
 export function Evaluaciones() {
   const { db, evals, rango, cfg, derivados } = useVista()
@@ -30,21 +38,36 @@ export function Evaluaciones() {
   const [limite, setLimite] = useState(80)
   const propio = useAnalistaPropio()
 
-  const filtradas = useMemo(() => {
+  const base = useMemo(() => {
     const n = normalizar(q)
     const temaKeys = rubro ? new Set(Object.values(db.catalogo.items).filter((i) => i.tema === rubro).map((i) => i.key)) : null
-    let l = evals.filter((e) => {
+    return evals.filter((e) => {
       if (cedula && e.cedulaId !== cedula) return false
       if (analista && e.analistaId !== analista) return false
       if (semana && String(e.semana) !== semana) return false
       if (temaKeys && !Object.entries(e.respuestas).some(([k, r]) => r === 'N' && temaKeys.has(k))) return false
-      if (res !== 'todas') {
-        if (res === 'critico') {
-          if (!e.critico) return false
-        } else if (semaforoDe(e.puntaje, e.critico, cfg) !== res || (res === 'rojo' && e.critico)) return false
-      }
       if (n && !normalizar(`${e.folio} ${e.agenteNombre} ${e.agenteId} ${e.idCaso} ${e.analista} ${e.observaciones}`).includes(n)) return false
       return true
+    })
+  }, [evals, q, cedula, analista, semana, rubro, db.catalogo.items])
+
+  const conteos = useMemo(() => {
+    const c: Record<FiltroRes, number> = { todas: base.length, verde: 0, amarillo: 0, rojo: 0, critico: 0 }
+    for (const e of base) {
+      if (e.critico) c.critico++
+      else {
+        const sem = semaforoDe(e.puntaje, e.critico, cfg)
+        if (sem) c[sem]++
+      }
+    }
+    return c
+  }, [base, cfg])
+
+  const filtradas = useMemo(() => {
+    let l = base.filter((e) => {
+      if (res === 'todas') return true
+      if (res === 'critico') return e.critico
+      return !e.critico && semaforoDe(e.puntaje, e.critico, cfg) === res
     })
     const dir = orden.desc ? -1 : 1
     const cmp: Record<Orden, (a: Evaluacion, b: Evaluacion) => number> = {
@@ -57,8 +80,10 @@ export function Evaluaciones() {
     }
     l = l.slice().sort((a, b) => cmp[orden.campo](a, b) * dir)
     return l
-  }, [evals, q, cedula, analista, semana, rubro, res, orden, cfg, db.catalogo.items])
+  }, [base, res, orden, cfg])
 
+  const conPuntaje = filtradas.filter((e) => e.puntaje !== null)
+  const promedio = conPuntaje.length ? conPuntaje.reduce((t, e) => t + (e.puntaje ?? 0), 0) / conPuntaje.length : null
   const rubroTexto = rubro ? Object.values(db.catalogo.items).find((i) => i.tema === rubro)?.topico : null
   const hayFiltros = q || cedula || analista || rubro || semana || res !== 'todas'
   const semanas = [...new Set(evals.map((e) => e.semana))].sort()
@@ -115,75 +140,101 @@ export function Evaluaciones() {
           </>
         }
       />
-      <Tarjeta className="mb-4 p-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <Tarjeta className="mb-4 overflow-hidden">
+        <div className="flex flex-col gap-3 p-4">
           <Entrada
             prefijo={<Search className="size-4" />}
             placeholder="Buscar ejecutivo, folio, caso u observación…"
             value={q}
             onChange={(e) => setParams({ q: e.target.value })}
-            className="min-w-[220px] flex-1"
           />
-          <Selector value={cedula} onChange={(e) => setParams({ cedula: e.target.value })} className="w-[220px]" aria-label="Cédula">
-            <option value="">Todas las cédulas</option>
-            {db.catalogo.cedulas.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nombre}
-              </option>
-            ))}
-          </Selector>
-          {propio === null && (
-            <Selector value={analista} onChange={(e) => setParams({ analista: e.target.value })} className="w-[190px]" aria-label="Analista">
-              <option value="">Todos los analistas</option>
-              {db.analistas
-                .filter((a) => a.activo || a.id === analista || evals.some((e) => e.analistaId === a.id))
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.corto}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(190px, 100%), 1fr))', gap: 10 }}>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-medium tracking-wide text-ink-3 uppercase">Cédula</span>
+              <Selector value={cedula} onChange={(e) => setParams({ cedula: e.target.value })} aria-label="Cédula">
+                <option value="">Todas las cédulas</option>
+                {db.catalogo.cedulas.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nombre}
                   </option>
                 ))}
-            </Selector>
-          )}
-          {rango.mes && (
-            <Selector value={semana} onChange={(e) => setParams({ semana: e.target.value })} className="w-[130px]" aria-label="Semana">
-              <option value="">Semana</option>
-              {semanas.map((s) => (
-                <option key={s} value={String(s)}>
-                  Semana {s}
-                </option>
-              ))}
-            </Selector>
-          )}
-          <Segmentado<FiltroRes>
-            tam="sm"
-            valor={res}
-            onChange={(v) => setParams({ res: v === 'todas' || v === 'critico' ? null : v, critico: v === 'critico' ? '1' : null })}
-            opciones={[
-              { valor: 'todas', etiqueta: 'Todas' },
-              { valor: 'verde', etiqueta: 'En meta' },
-              { valor: 'amarillo', etiqueta: 'En riesgo' },
-              { valor: 'rojo', etiqueta: 'Bajo' },
-              { valor: 'critico', etiqueta: 'Críticas' },
-            ]}
-          />
-        </div>
-        {(rubroTexto || hayFiltros) && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 px-1">
-            {rubroTexto && (
-              <Insignia tono="azul" icono={<Filter className="size-3" />}>
-                Falló: {rubroTexto}
-                <button className="ml-1" onClick={() => setParams({ rubro: null })} aria-label="Quitar filtro de rubro">
-                  <X className="size-3" />
-                </button>
-              </Insignia>
+              </Selector>
+            </label>
+            {propio === null && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-medium tracking-wide text-ink-3 uppercase">Analista</span>
+                <Selector value={analista} onChange={(e) => setParams({ analista: e.target.value })} aria-label="Analista">
+                  <option value="">Todos los analistas</option>
+                  {db.analistas
+                    .filter((a) => a.activo || a.id === analista || evals.some((e) => e.analistaId === a.id))
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.nombre}
+                      </option>
+                    ))}
+                </Selector>
+              </label>
             )}
-            {hayFiltros && (
-              <button className="text-[12.5px] font-medium text-accent-ink hover:underline" onClick={() => setParams({ q: null, cedula: null, analista: null, rubro: null, semana: null, res: null, critico: null })}>
-                Quitar filtros
-              </button>
+            {rango.mes && (
+              <label className="flex flex-col gap-1">
+                <span className="text-[11.5px] font-medium tracking-wide text-ink-3 uppercase">Semana del mes</span>
+                <Selector value={semana} onChange={(e) => setParams({ semana: e.target.value })} aria-label="Semana del mes">
+                  <option value="">Todas las semanas</option>
+                  {semanas.map((s) => (
+                    <option key={s} value={String(s)}>
+                      Semana {s}
+                    </option>
+                  ))}
+                </Selector>
+              </label>
             )}
           </div>
-        )}
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Resultado">
+            {RESULTADOS.map((r) => {
+              const activo = res === r.valor
+              return (
+                <button
+                  key={r.valor}
+                  role="radio"
+                  aria-checked={activo}
+                  onClick={() => setParams({ res: r.valor === 'todas' || r.valor === 'critico' ? null : r.valor, critico: r.valor === 'critico' ? '1' : null })}
+                  className={cx(
+                    'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors',
+                    activo ? 'border-ink bg-ink text-surface' : 'border-line bg-surface hover:bg-hover',
+                  )}
+                >
+                  {r.color && <span className="size-2 rounded-full" style={{ background: r.color }} />}
+                  {r.etiqueta}
+                  <span className={cx('rounded-full px-1.5 text-[11.5px] tabular', activo ? 'bg-white/20' : 'bg-surface-2 text-ink-2')}>{num(conteos[r.valor])}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface-2 px-4 py-2.5 text-[12.5px] text-ink-2">
+          <span>
+            <span className="font-semibold text-ink">{num(filtradas.length)}</span> evaluaciones · {rango.etiqueta}
+            {promedio !== null && (
+              <>
+                {' '}· promedio <span className="font-semibold text-ink">{pct(promedio)}</span>
+              </>
+            )}
+          </span>
+          {rubroTexto && (
+            <Insignia tono="azul" icono={<Filter className="size-3" />}>
+              Falló: {rubroTexto}
+              <button className="ml-1" onClick={() => setParams({ rubro: null })} aria-label="Quitar filtro de rubro">
+                <X className="size-3" />
+              </button>
+            </Insignia>
+          )}
+          <span className="hidden text-ink-3 md:inline">El periodo se cambia en el selector de fecha de arriba.</span>
+          {hayFiltros && (
+            <button className="ml-auto font-medium text-accent-ink hover:underline" onClick={() => setParams({ q: null, cedula: null, analista: null, rubro: null, semana: null, res: null, critico: null })}>
+              Quitar filtros
+            </button>
+          )}
+        </div>
       </Tarjeta>
 
       {filtradas.length === 0 ? (
@@ -201,7 +252,7 @@ export function Evaluaciones() {
                     {encabezado('fecha', 'Fecha y folio', 'pl-1')}
                     {encabezado('agente', 'Ejecutivo')}
                     {encabezado('cedula', 'Cédula')}
-                    {encabezado('analista', 'Analista', 'hidden xl:table-cell')}
+                    {propio === null && encabezado('analista', 'Analista', 'hidden lg:table-cell')}
                     <th className="hidden px-3 pb-2 text-right font-medium 2xl:table-cell">Duración</th>
                     {encabezado('puntaje', 'Calificación')}
                     <th className="hidden px-3 pb-2 font-medium 2xl:table-cell">Resultado</th>
@@ -229,7 +280,7 @@ export function Evaluaciones() {
                           <span className="block truncate" title={cedulaPorId(db.catalogo, e.cedulaId)?.nombre}>{cedulaPorId(db.catalogo, e.cedulaId)?.nombre}</span>
                           {e.canal === 'Monitoreo' && <span className="block truncate text-[11.5px] text-ink-3">{e.tipoLlamada}</span>}
                         </td>
-                        <td className="hidden px-3 py-2.5 whitespace-nowrap text-ink-2 xl:table-cell">{nombreCorto(e.analista)}</td>
+                        {propio === null && <td className="hidden px-3 py-2.5 whitespace-nowrap text-ink-2 lg:table-cell">{nombreCorto(e.analista)}</td>}
                         <td className="hidden px-3 py-2.5 text-right text-ink-2 tabular 2xl:table-cell">{duracion(e.duracionSeg)}</td>
                         <td className="px-3 py-2.5">
                           <Puntaje valor={e.puntaje} critico={e.critico} meta={cfg.meta} umbral={cfg.umbralRojo} />
@@ -286,9 +337,6 @@ export function Evaluaciones() {
               <Boton onClick={() => setLimite((l) => l + 120)}>Mostrar más ({num(filtradas.length - limite)} restantes)</Boton>
             </div>
           )}
-          <p className="mt-3 px-1 text-[12px] text-ink-3">
-            Promedio de la selección: <span className="font-semibold text-ink-2">{pct(filtradas.reduce((s, e) => s + (e.puntaje ?? 0), 0) / Math.max(1, filtradas.filter((e) => e.puntaje !== null).length))}</span>
-          </p>
         </>
       )}
     </div>
