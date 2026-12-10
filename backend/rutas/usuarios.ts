@@ -24,6 +24,10 @@ export const rutasUsuarios: Manejador = async ({ req, res, url, usuario }) => {
     json(res, 200, await servicio.actualizar(usuario, m[1], await leerCuerpo(req)))
     return true
   }
+  if (m && !m[2] && req.method === 'DELETE') {
+    json(res, 200, await servicio.eliminar(usuario, m[1]))
+    return true
+  }
   if (m && m[2] && req.method === 'POST') {
     json(res, 200, await servicio.restablecer(usuario, m[1]))
     return true

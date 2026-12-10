@@ -48,4 +48,5 @@ async function api<T>(ruta: string, metodo = 'GET', cuerpo?: unknown): Promise<T
 export const listarUsuarios = () => api<UsuarioAdmin[]>('/api/usuarios')
 export const crearUsuario = (d: DatosUsuario) => api<{ id: string; claveTemporal: string }>('/api/usuarios', 'POST', d)
 export const actualizarUsuario = (id: string, d: DatosUsuario) => api<{ ok: true }>(`/api/usuarios/${id}`, 'PATCH', d)
+export const eliminarUsuario = (id: string) => api<{ ok: true }>(`/api/usuarios/${id}`, 'DELETE')
 export const restablecerClaveDe = (id: string) => api<{ claveTemporal: string }>(`/api/usuarios/${id}/restablecer`, 'POST')

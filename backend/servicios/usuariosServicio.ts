@@ -96,6 +96,16 @@ export async function actualizar(admin: Usuario, id: string, cuerpo: any) {
   return { ok: true }
 }
 
+export async function eliminar(admin: Usuario, id: string) {
+  if (id === admin.id) throw new ErrorAuth(400, 'No puedes eliminar tu propio usuario.')
+  const u = await usuarios.porId(id)
+  if (!u) throw new ErrorAuth(404, 'El usuario no existe.')
+  if (u.activo) throw new ErrorAuth(400, 'Desactiva el usuario antes de eliminarlo.')
+  await cerrarSesionesDe(id)
+  if (!(await usuarios.eliminar(id))) throw new ErrorAuth(400, 'No se pudo eliminar el usuario.')
+  return { ok: true }
+}
+
 export async function restablecer(admin: Usuario, id: string) {
   if (id === admin.id) throw new ErrorAuth(400, 'Para tu propia contraseña usa “Cambiar contraseña” en Mi perfil.')
   const u = await usuarios.porId(id)

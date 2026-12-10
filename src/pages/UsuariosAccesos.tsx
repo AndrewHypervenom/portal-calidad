@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, KeyRound, Pencil, Plus, Search, ShieldCheck, UserCheck, Users } from 'lucide-react'
+import { Copy, KeyRound, Pencil, Plus, Search, ShieldCheck, Trash2, UserCheck, Users } from 'lucide-react'
 import { useVista } from '../lib/vista'
 import { useSesion } from '../lib/sesion'
 import { normalizar } from '../lib/format'
-import { NOMBRE_ROL, actualizarUsuario, crearUsuario, listarUsuarios, restablecerClaveDe, type Rol, type UsuarioAdmin } from '../lib/usuarios'
+import { NOMBRE_ROL, actualizarUsuario, crearUsuario, eliminarUsuario, listarUsuarios, restablecerClaveDe, type Rol, type UsuarioAdmin } from '../lib/usuarios'
 import { avisar, confirmar } from '../components/feedback'
 import { Modal } from '../components/Modal'
 import { Avatar, Boton, BotonIcono, Cargando, Campo, Entrada, Insignia, Interruptor, Segmentado, Selector, Tarjeta, Vacio, cx } from '../components/ui'
@@ -46,6 +46,23 @@ export function UsuariosAccesos() {
         (!t || normalizar(`${u.nombre} ${u.correo} ${nombreAnalista(u.analistaId) ?? ''}`).includes(t)),
     )
   }, [lista, q, rol, estado, db.analistas])
+
+  async function eliminar(u: UsuarioAdmin) {
+    const ok = await confirmar({
+      titulo: `Eliminar a ${u.nombre}`,
+      texto: `Se borra el usuario ${u.correo} y su firma guardada; el correo queda libre para crearlo de nuevo. Lo que hizo en el portal se conserva con su nombre. No se puede deshacer.`,
+      confirmar: 'Eliminar',
+      peligro: true,
+    })
+    if (!ok) return
+    try {
+      await eliminarUsuario(u.id)
+      avisar({ tipo: 'exito', titulo: 'Usuario eliminado', texto: `${u.correo} ya se puede usar de nuevo.` })
+      await cargar()
+    } catch (err) {
+      avisar({ tipo: 'error', titulo: 'No se pudo eliminar', texto: err instanceof Error ? err.message : String(err) })
+    }
+  }
 
   async function restablecer(u: { id: string; nombre: string; correo: string }) {
     const ok = await confirmar({
@@ -185,6 +202,11 @@ export function UsuariosAccesos() {
                           <BotonIcono tam="sm" etiqueta={yo ? 'Usa Cambiar contraseña en Mi perfil' : 'Restablecer contraseña'} disabled={yo || !u.activo} onClick={() => restablecer(u)}>
                             <KeyRound className="size-4" />
                           </BotonIcono>
+                          {!u.activo && !yo && (
+                            <BotonIcono tam="sm" etiqueta="Eliminar usuario" onClick={() => void eliminar(u)} className="hover:text-bad-ink">
+                              <Trash2 className="size-4" />
+                            </BotonIcono>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -268,16 +290,18 @@ function FormularioUsuario({
           <Segmentado<Rol>
             completo
             valor={edicion.rol}
-            onChange={(v) => !esYo && setEdicion({ ...edicion, rol: v })}
+            onChange={(v) => !esYo && setEdicion({ ...edicion, rol: v, ...(v === 'admin' && edicion.nuevoAnalista ? { nuevoAnalista: false, analistaId: null } : {}) })}
             opciones={(Object.keys(NOMBRE_ROL) as Rol[]).map((r) => ({ valor: r, etiqueta: NOMBRE_ROL[r] }))}
           />
         </Campo>
         <Campo
-          etiqueta="Analista de calidad vinculado"
+          etiqueta={edicion.rol === 'admin' ? 'Analista de calidad vinculado (opcional)' : 'Analista de calidad vinculado'}
           ayuda={
             edicion.nuevoAnalista
               ? `Se agregará “${edicion.nombre.trim() || 'el nombre de arriba'}” a la lista de analistas.`
-              : 'Permite firmar con su firma guardada las evaluaciones que hizo.'
+              : edicion.rol === 'admin'
+                ? 'Solo si esta persona también evalúa llamadas. Si no, déjalo en "Sin vincular".'
+                : 'Permite firmar con su firma guardada las evaluaciones que hizo.'
           }
         >
           <Selector

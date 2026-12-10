@@ -39,7 +39,7 @@ export function Toasts() {
     () => toasts,
   )
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[80] flex flex-col items-center gap-2 px-4 pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+64px)] md:inset-x-auto md:left-[96px] md:items-start md:px-0 md:pb-6 xl:left-[272px] no-imprimir" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 px-4 pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+64px)] md:inset-x-auto md:left-[96px] md:items-start md:px-0 md:pb-6 xl:left-[272px] no-imprimir" style={{ zIndex: 100 }} aria-live="polite">
       {lista.map((t) => (
         <div
           key={t.id}
@@ -125,7 +125,7 @@ export function Confirmaciones() {
   }, [p])
   if (!p) return null
   return (
-    <div className="anim-fundido fixed inset-0 z-[90] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px] no-imprimir" onMouseDown={() => cerrarPregunta(false)}>
+    <div className="anim-fundido fixed inset-0 z-[97] flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px] no-imprimir" style={{ zIndex: 97 }} onMouseDown={() => cerrarPregunta(false)}>
       <div role="alertdialog" aria-modal="true" aria-label={p.titulo} className="anim-escala w-full max-w-[400px] rounded-[20px] bg-elevated p-6 shadow-pop" onMouseDown={(e) => e.stopPropagation()}>
         <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{p.titulo}</h2>
         {p.texto && <div className="mt-2 text-[14px] text-ink-2">{p.texto}</div>}

@@ -7,8 +7,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "tsc -p tsconfig.json && vite build",
-    "start": "node server/server.mjs",
-    "start:red": "node server/server.mjs --red",
+    "start": "tsx backend/servidor.ts",
+    "start:red": "tsx backend/servidor.ts --red",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "extraer": "python scripts/extraer_excel.py",

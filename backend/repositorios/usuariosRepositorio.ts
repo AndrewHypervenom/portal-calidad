@@ -81,6 +81,11 @@ export async function actualizar(id: string, d: { nombre: string; correo: string
   await consulta('update usuarios set nombre = $2, correo = $3, rol = $4, analista_id = $5, activo = $6, actualizado_en = now() where id = $1', [id, d.nombre, d.correo, d.rol, d.analistaId, d.activo])
 }
 
+export async function eliminar(id: string) {
+  const r = await consulta('delete from usuarios where id = $1 and not activo', [id])
+  return (r.rowCount ?? 0) > 0
+}
+
 export async function contarAdminsActivos() {
   const r = await consulta<{ n: number }>(`select count(*)::int as n from usuarios where rol = 'admin' and activo`)
   return r.rows[0].n

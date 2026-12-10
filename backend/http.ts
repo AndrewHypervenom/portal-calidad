@@ -76,7 +76,9 @@ export function origenPermitido(req: IncomingMessage): boolean {
   const origen = req.headers.origin
   if (!origen) return true
   try {
-    return new URL(origen).host === req.headers.host
+    const host = new URL(origen).host
+    const reenviado = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()
+    return host === req.headers.host || (!!reenviado && host === reenviado)
   } catch {
     return false
   }
