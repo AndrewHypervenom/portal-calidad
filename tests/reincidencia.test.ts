@@ -9,7 +9,7 @@ import { calcularKpis } from '../src/lib/kpis'
 import { matrizErrores } from '../src/lib/analytics'
 import type { DB, Evaluacion, Resp } from '../src/lib/types'
 
-const seed = JSON.parse(readFileSync(new URL('../public/seed.json', import.meta.url), 'utf8'))
+const seed = JSON.parse(readFileSync(new URL('./fixtures/seed-pruebas.json', import.meta.url), 'utf8'))
 const base = (): DB => crearDbDesdeSeed(seed, '2026-10-02T12:00:00.000Z')
 let n = 0
 const op = (db: DB, nombre: string, payload: unknown) => aplicar(db, { opId: `op-${++n}`, op: nombre, payload, por: 'Adriana Nery', now: '2026-11-20T15:00:00.000Z' }).db

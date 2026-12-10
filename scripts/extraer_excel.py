@@ -996,10 +996,14 @@ if problemas:
     sys.exit(1)
 
 SALIDA.parent.mkdir(parents=True, exist_ok=True)
-SALIDA.write_text(json.dumps(seed, ensure_ascii=False, indent=1), encoding="utf-8")
+SALIDA.write_text(json.dumps({**seed, "evaluaciones": []}, ensure_ascii=False, indent=1), encoding="utf-8")
+COMPLETO = Path(__file__).resolve().parents[1] / "datos" / "seed-excel.json"
+COMPLETO.parent.mkdir(parents=True, exist_ok=True)
+COMPLETO.write_text(json.dumps(seed, ensure_ascii=False, indent=1), encoding="utf-8")
 inb = sum(1 for e in evaluaciones if e["canal"] == "Inbound")
 mon = len(evaluaciones) - inb
-print(f"OK → {SALIDA}")
+print(f"OK → {SALIDA} (sin evaluaciones)")
+print(f"   Copia completa con evaluaciones (no se sube a git) → {COMPLETO}")
 print(f"  cédulas: {len(cedulas)} · ítems: {len(items)} · agentes: {len(agentes)} · evaluaciones: {len(evaluaciones)} (Inbound {inb}, Monitoreo {mon})")
 for c in cedulas:
     print(f"   {c['id']:<15} {len(c['items']):>2} rubros · {c['total']:>3} pts · críticos: {sum(1 for i in c['items'] if i['critico'] != 'no')}")

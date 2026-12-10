@@ -12,7 +12,7 @@ import { matrizProcesoTipo, porAgente, promedio } from '../src/lib/analytics'
 import { CAMPOS, camposFaltantes, preguntasColaborador, respuestaValida } from '../src/documents/reglas'
 import type { DB, Documento, Evaluacion, Resp } from '../src/lib/types'
 
-const seed = JSON.parse(readFileSync(new URL('../public/seed.json', import.meta.url), 'utf8'))
+const seed = JSON.parse(readFileSync(new URL('./fixtures/seed-pruebas.json', import.meta.url), 'utf8'))
 const HOY = '2026-10-05'
 const base = (): DB => crearDbDesdeSeed(seed, '2026-10-02T12:00:00.000Z')
 let n = 0

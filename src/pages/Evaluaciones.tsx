@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Download, FileSignature, Filter, ListChecks, Search, ShieldAlert, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, Download, FileSignature, Filter, ListChecks, Search, ShieldAlert, SlidersHorizontal, X } from 'lucide-react'
 import type { Evaluacion } from '../lib/types'
 import { useVista } from '../lib/vista'
 import { useAnalistaPropio } from '../lib/store'
@@ -37,6 +37,7 @@ export function Evaluaciones() {
   const [orden, setOrden] = useState<{ campo: Orden; desc: boolean }>({ campo: 'fecha', desc: true })
   const [limite, setLimite] = useState(80)
   const propio = useAnalistaPropio()
+  const [verFiltros, setVerFiltros] = useState(false)
 
   const base = useMemo(() => {
     const n = normalizar(q)
@@ -86,6 +87,7 @@ export function Evaluaciones() {
   const promedio = conPuntaje.length ? conPuntaje.reduce((t, e) => t + (e.puntaje ?? 0), 0) / conPuntaje.length : null
   const rubroTexto = rubro ? Object.values(db.catalogo.items).find((i) => i.tema === rubro)?.topico : null
   const hayFiltros = q || cedula || analista || rubro || semana || res !== 'todas'
+  const filtrosActivos = [cedula, analista, semana, rubro, res !== 'todas'].filter(Boolean).length
   const semanas = [...new Set(evals.map((e) => e.semana))].sort()
   const docsPorEval = useMemo(() => {
     const m = new Map<string, number>()
@@ -142,12 +144,25 @@ export function Evaluaciones() {
       />
       <Tarjeta className="mb-4 overflow-hidden">
         <div className="flex flex-col gap-3 p-4">
-          <Entrada
-            prefijo={<Search className="size-4" />}
-            placeholder="Buscar ejecutivo, folio, caso u observación…"
-            value={q}
-            onChange={(e) => setParams({ q: e.target.value })}
-          />
+          <div className="flex items-center gap-2">
+            <Entrada
+              prefijo={<Search className="size-4" />}
+              placeholder="Buscar ejecutivo, folio, caso u observación…"
+              value={q}
+              onChange={(e) => setParams({ q: e.target.value })}
+              className="min-w-0 flex-1"
+            />
+            <button
+              onClick={() => setVerFiltros((v) => !v)}
+              aria-expanded={verFiltros}
+              className={cx('inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[12px] border px-3 text-[13px] font-medium md:hidden', filtrosActivos ? 'border-ink bg-ink text-surface' : 'border-line bg-surface')}
+            >
+              <SlidersHorizontal className="size-4" />
+              Filtros{filtrosActivos ? ` (${filtrosActivos})` : ''}
+              <ChevronDown className={cx('size-4 transition-transform', verFiltros && 'rotate-180')} />
+            </button>
+          </div>
+          <div className={cx(verFiltros ? 'flex' : 'hidden', 'flex-col gap-3 md:flex')}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(190px, 100%), 1fr))', gap: 10 }}>
             <label className="flex flex-col gap-1">
               <span className="text-[11.5px] font-medium tracking-wide text-ink-3 uppercase">Cédula</span>
@@ -209,6 +224,7 @@ export function Evaluaciones() {
                 </button>
               )
             })}
+          </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface-2 px-4 py-2.5 text-[12.5px] text-ink-2">
