@@ -19,6 +19,8 @@ export const FIRMANTES = {
   ],
 }
 
+export const EVALUADO = { retro: 'colaborador', carta: 'agente', acta: 'agente' }
+
 export function firmanteDe(tipo, id) {
   return (FIRMANTES[tipo] || []).find((f) => f.id === id)
 }

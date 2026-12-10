@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Documento } from '../../src/lib/types'
-import { firmanteDe } from '../../src/shared/firmantes.js'
-import { FIRMANTE_QUE_RESPONDE, normalizarRespuesta, preguntasColaborador, respuestaValida } from '../../src/documents/reglas'
+import { EVALUADO, firmanteDe } from '../../src/shared/firmantes.js'
+import { FIRMANTE_QUE_RESPONDE, MIN_MOTIVO_REPLICA, normalizarRespuesta, preguntasColaborador, respuestaValida, rubrosDisputables } from '../../src/documents/reglas'
 import { ErrorHttp, ipDe, json, leerCuerpo } from '../http'
 import { enlaces } from '../servicios/almacenesFirmas'
 import { ejecutar, estado } from '../servicios/portalServicio'
@@ -26,9 +26,11 @@ export const firmaPublica: Manejador<Omit<Contexto, 'usuario' | 'token'>> = asyn
 
   const ev = estado().evaluaciones.find((e) => e.id === doc.evaluacionId)
   const preguntas = FIRMANTE_QUE_RESPONDE[doc.tipo] === enlace.firmante ? preguntasColaborador(doc, ev) : []
+  const esEvaluado = EVALUADO[doc.tipo] === enlace.firmante
+  const rubros = esEvaluado ? rubrosDisputables(doc, estado().evaluaciones, estado().catalogo.items) : []
 
   if (req.method === 'GET') {
-    json(res, 200, { doc, firmante: enlace.firmante, venceEn: enlace.venceEn, preguntas })
+    json(res, 200, { doc, firmante: enlace.firmante, venceEn: enlace.venceEn, preguntas, pideAcuerdo: esEvaluado, rubros })
     return true
   }
   if (req.method !== 'POST') throw new ErrorHttp(405, 'Método no permitido')
@@ -49,12 +51,35 @@ export const firmaPublica: Manejador<Omit<Contexto, 'usuario' | 'token'>> = asyn
     respuestas[p.id] = valor
   }
 
+  let replica: Documento['replica']
+  if (esEvaluado) {
+    if (cuerpo.acuerdo !== true && cuerpo.acuerdo !== false) throw new ErrorHttp(400, 'Indica si estás de acuerdo con la evaluación.')
+    if (cuerpo.acuerdo === false) {
+      const validos = new Set(rubros.map((r) => `${r.evaluacionId}|${r.item}`))
+      const elegidos = [...new Set(((Array.isArray(cuerpo.rubros) ? cuerpo.rubros : []) as unknown[]).map(String))].filter((r) => validos.has(r))
+      if (rubros.length && !elegidos.length) throw new ErrorHttp(400, 'Marca los rubros con los que no estás de acuerdo.')
+      if (comentario.length < MIN_MOTIVO_REPLICA) throw new ErrorHttp(400, 'Explica por qué no estás de acuerdo.')
+      const ahoraReplica = new Date().toISOString()
+      replica = {
+        estado: 'pendiente',
+        firmante: enlace.firmante,
+        nombre,
+        rubros: elegidos.map((r) => {
+          const [evaluacionId, item] = r.split('|')
+          return { evaluacionId, item }
+        }),
+        motivo: comentario,
+        fecha: ahoraReplica,
+      }
+    }
+  }
+
   const ahora = new Date().toISOString()
   const firma = { nombre, img, fecha: ahora, via: 'enlace', metodo, ...(comentario ? { comentario } : {}) }
   await ejecutar({
     opId: randomUUID(),
     op: 'documento.guardar',
-    payload: { ...doc, campos: { ...doc.campos, ...respuestas }, firmas: { ...(doc.firmas || {}), [enlace.firmante]: firma } },
+    payload: { ...doc, campos: { ...doc.campos, ...respuestas }, firmas: { ...(doc.firmas || {}), [enlace.firmante]: firma }, ...(replica ? { replica } : {}) },
     por: `${nombre} (firma por enlace)`,
     now: ahora,
   })

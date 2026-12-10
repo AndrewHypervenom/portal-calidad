@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, Copy, Link2, PenLine, RefreshCw } from 'lucide-react'
+import { CheckCircle2, Copy, Link2, MessageSquareWarning, PenLine, RefreshCw } from 'lucide-react'
 import type { Documento } from '../lib/types'
 import { store, useDb } from '../lib/store'
 import { useSesion } from '../lib/sesion'
 import { fechaHora } from '../lib/dates'
 import { avisar, confirmar } from '../components/feedback'
-import { Boton, Insignia } from '../components/ui'
+import { AreaTexto, Boton, Insignia } from '../components/ui'
+import { ir } from '../lib/router'
 import { crearEnlace, firmarComoAnalista, listarEnlaces, revocarEnlace, type EnlaceFirma } from '../lib/firmas'
-import { FIRMANTES, estadoFirmas, type Firmante } from './reglas'
+import { FIRMANTES, MIN_MOTIVO_REPLICA, estadoFirmas, type Firmante } from './reglas'
 
 const fecha = (iso: string) => new Date(iso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -175,6 +176,108 @@ export function FirmasDocumento({ doc, campos, faltanCampos }: Props) {
         Cada enlace es personal: vence en 48 h, sirve una sola vez y firma con el nombre escrito en el documento. Te llegará un aviso cuando firmen.
         {doc.tipo === 'retro' && ' Al firmar el colaborador se registra el feedback y la acción del plan (niveles 1 y 2).'}
       </p>
+    </section>
+  )
+}
+
+const ESTADO_REPLICA = {
+  pendiente: { texto: 'Pendiente de respuesta', tono: 'ambar' },
+  aceptada: { texto: 'Aceptada', tono: 'verde' },
+  rechazada: { texto: 'Rechazada', tono: 'neutro' },
+} as const
+
+export function BloqueReplica({ doc }: { doc: Documento }) {
+  const db = useDb()
+  const [justificacion, setJustificacion] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const r = doc.replica
+  if (!r) return null
+  const estado = ESTADO_REPLICA[r.estado]
+  const evals = [...new Set(r.rubros.map((x) => x.evaluacionId))].map((id) => db.evaluaciones.find((e) => e.id === id)).filter((e) => !!e)
+  const folio = (id: string) => db.evaluaciones.find((e) => e.id === id)?.folio ?? ''
+  const varias = evals.length > 1
+
+  async function responder(nuevo: 'aceptada' | 'rechazada') {
+    if (justificacion.trim().length < MIN_MOTIVO_REPLICA) {
+      avisar({ tipo: 'error', titulo: 'Falta la justificación', texto: `Explica tu respuesta (mínimo ${MIN_MOTIVO_REPLICA} caracteres).` })
+      return
+    }
+    const ok = await confirmar({
+      titulo: nuevo === 'aceptada' ? 'Aceptar la réplica' : 'Rechazar la réplica',
+      texto: nuevo === 'aceptada' ? 'Después podrás corregir los rubros de la evaluación; la calificación y el plan se recalculan al guardar.' : 'La réplica quedará cerrada con tu justificación.',
+      confirmar: nuevo === 'aceptada' ? 'Aceptar' : 'Rechazar',
+      peligro: nuevo === 'rechazada',
+    })
+    if (!ok) return
+    setEnviando(true)
+    try {
+      await store.op('documento.replica', { id: doc.id, estado: nuevo, justificacion: justificacion.trim() })
+      avisar({ tipo: 'exito', titulo: nuevo === 'aceptada' ? 'Réplica aceptada' : 'Réplica rechazada' })
+    } catch (err) {
+      avisar({ tipo: 'error', titulo: 'No se pudo guardar', texto: err instanceof Error ? err.message : String(err) })
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  return (
+    <section className={`rounded-[16px] border p-4 ${r.estado === 'pendiente' ? 'border-warn bg-warn-soft' : 'border-line bg-surface-2'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-[14px] font-semibold">
+          <MessageSquareWarning className="size-4" />
+          Réplica de {r.nombre || 'el colaborador'}
+        </h3>
+        <Insignia tono={estado.tono}>{estado.texto}</Insignia>
+      </div>
+      <p className="mt-1 text-[12px] text-ink-2">No está de acuerdo con la evaluación · {fecha(r.fecha)}</p>
+      {r.rubros.length > 0 && (
+        <ul className="mt-3 flex flex-col gap-1 text-[13px]">
+          {r.rubros.map((x) => (
+            <li key={`${x.evaluacionId}|${x.item}`} className="flex items-start gap-2">
+              <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-bad" />
+              <span>
+                {db.catalogo.items[x.item]?.topico ?? x.item}
+                {varias && <span className="text-ink-3"> · {folio(x.evaluacionId)}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <blockquote className="mt-3 rounded-[12px] bg-surface px-3 py-2 text-[13px] whitespace-pre-line">{r.motivo}</blockquote>
+
+      {r.respuesta && (
+        <div className="mt-3 text-[13px]">
+          <p className="text-[12px] text-ink-2">
+            Respuesta de {r.respuesta.por} · {fecha(r.respuesta.fecha)}
+          </p>
+          <p className="mt-0.5 whitespace-pre-line">{r.respuesta.justificacion}</p>
+        </div>
+      )}
+
+      {r.estado === 'pendiente' && (
+        <div className="mt-3 flex flex-col gap-2">
+          <AreaTexto rows={3} maxLength={1000} placeholder="Justifica tu respuesta al colaborador…" value={justificacion} onChange={(e) => setJustificacion(e.target.value)} aria-label="Justificación de la respuesta" />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Boton tam="sm" disabled={enviando} onClick={() => void responder('rechazada')}>
+              Rechazar
+            </Boton>
+            <Boton tam="sm" variante="primario" disabled={enviando} onClick={() => void responder('aceptada')}>
+              Aceptar réplica
+            </Boton>
+          </div>
+        </div>
+      )}
+
+      {r.estado === 'aceptada' && evals.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-[12.5px] text-ink-2">Corrige los rubros aceptados:</span>
+          {evals.map((e) => (
+            <Boton key={e.id} tam="sm" icono={<PenLine className="size-4" />} onClick={() => ir('evaluar', { sub: e.id })}>
+              Corregir {e.folio}
+            </Boton>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

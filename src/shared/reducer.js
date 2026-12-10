@@ -276,6 +276,11 @@ export function aplicar(dbIn, env, opciones = {}) {
         accion = 'Firma retirada'
         extra = ` · ${retiradas.map((k) => quien(k, antes[k])).join(', ')}`
       }
+      if (doc.replica && !(previo && previo.replica)) {
+        const n = (doc.replica.rubros || []).length
+        accion = 'Réplica registrada'
+        extra = `${extra} · no está de acuerdo con ${n} rubro${n === 1 ? '' : 's'}`
+      }
       db.actividad = registrar(db, env, accion, `${doc.folio} · ${NOMBRE_DOC[doc.tipo] || 'Documento'} · ${nombreCorto(doc.agenteNombre)}${extra}`, { tipo: 'documento', id: doc.id })
       if (doc.tipo === 'retro' && !doc.anulado && nuevas.includes('colaborador')) {
         db.evaluaciones = db.evaluaciones.map((e) =>
@@ -283,6 +288,16 @@ export function aplicar(dbIn, env, opciones = {}) {
         )
       }
       salida = doc
+      break
+    }
+    case 'documento.replica': {
+      const doc = db.documentos.find((d) => d.id === p.id)
+      if (!doc || !doc.replica || (p.estado !== 'aceptada' && p.estado !== 'rechazada')) break
+      const justificacion = String(p.justificacion || '').trim()
+      const actualizado = { ...doc, replica: { ...doc.replica, estado: p.estado, respuesta: { por: env.por || '', fecha: now, justificacion } }, actualizadoEn: now }
+      db.documentos = upsert(db.documentos, actualizado)
+      db.actividad = registrar(db, env, p.estado === 'aceptada' ? 'Réplica aceptada' : 'Réplica rechazada', `${doc.folio} · ${nombreCorto(doc.agenteNombre)} · ${justificacion.slice(0, 120)}`, { tipo: 'documento', id: doc.id })
+      salida = actualizado
       break
     }
     case 'documento.eliminar': {

@@ -170,9 +170,25 @@ export interface Documento {
   campos: Record<string, string>
   firmas: Record<string, Firma>
   anulado?: boolean
+  replica?: Replica
   creadoEn: string
   actualizadoEn: string
   creadoPor: string
+}
+
+export interface RubroReplica {
+  evaluacionId: string
+  item: string
+}
+
+export interface Replica {
+  estado: 'pendiente' | 'aceptada' | 'rechazada'
+  firmante: string
+  nombre: string
+  rubros: RubroReplica[]
+  motivo: string
+  fecha: string
+  respuesta?: { por: string; fecha: string; justificacion: string }
 }
 
 export interface ParametroDef {
@@ -333,6 +349,7 @@ export type OpName =
   | 'seguimiento.actualizar'
   | 'documento.guardar'
   | 'documento.eliminar'
+  | 'documento.replica'
   | 'agente.guardar'
   | 'agente.eliminar'
   | 'analista.guardar'

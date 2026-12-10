@@ -13,7 +13,7 @@ import { AreaTexto, Boton, BotonIcono, Campo, Entrada, Insignia, Segmentado, cx 
 import { CAMPOS, NOMBRE_DOC, camposFaltantes, camposIniciales, estadoFirmas } from './plantillas'
 import { Historial } from '../panels/comunes'
 import { Papel } from './Papel'
-import { FirmasDocumento } from './FirmasDocumento'
+import { BloqueReplica, FirmasDocumento } from './FirmasDocumento'
 import { descargarWord } from './word'
 
 export function EditorDocumento({ id, profundidad, arriba }: { id: string; profundidad: number; arriba: boolean }) {
@@ -172,6 +172,8 @@ export function EditorDocumento({ id, profundidad, arriba }: { id: string; profu
               </span>
             </div>
           )}
+
+          <BloqueReplica doc={doc} />
 
           <FirmasDocumento doc={doc} campos={campos} faltanCampos={faltan.length > 0} />
 

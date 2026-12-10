@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2 } from 'lucide-react'
 import type { Documento } from '../lib/types'
-import { respuestaValida, type CampoDoc } from '../documents/reglas'
+import { MIN_MOTIVO_REPLICA, respuestaValida, type CampoDoc, type RubroDisputable } from '../documents/reglas'
 import { Papel } from '../documents/Papel'
 import { PadFirma } from '../documents/PadFirma'
 import { SubirFirma } from '../documents/SubirFirma'
 import { FIRMANTES, NOMBRE_DOC } from '../documents/plantillas'
 import { Marca } from '../components/Layout'
-import { AreaTexto, Campo, Cargando, Entrada, Segmentado } from '../components/ui'
+import { AreaTexto, Campo, Cargando, Entrada, Segmentado, cx } from '../components/ui'
 
 type Estado =
   | { fase: 'cargando' }
   | { fase: 'error'; mensaje: string }
-  | { fase: 'listo'; doc: Documento; firmante: string; venceEn: string; preguntas: CampoDoc[] }
+  | { fase: 'listo'; doc: Documento; firmante: string; venceEn: string; preguntas: CampoDoc[]; pideAcuerdo: boolean; rubros: RubroDisputable[] }
   | { fase: 'firmado' }
 
 
@@ -24,6 +24,8 @@ export function FirmaPublica({ token }: { token: string }) {
   const [error, setError] = useState('')
   const [metodo, setMetodo] = useState<'dibujo' | 'imagen'>('dibujo')
   const [respuestas, setRespuestas] = useState<Record<string, string>>({})
+  const [acuerdo, setAcuerdo] = useState<'si' | 'no' | ''>('')
+  const [disputados, setDisputados] = useState<string[]>([])
 
   useEffect(() => {
     fetch(`/api/firma-publica/${token}`, { cache: 'no-store' })
@@ -32,7 +34,7 @@ export function FirmaPublica({ token }: { token: string }) {
         if (!r.ok) return setEstado({ fase: 'error', mensaje: c.error })
         const preguntas: CampoDoc[] = c.preguntas ?? []
         setRespuestas(Object.fromEntries(preguntas.map((p) => [p.id, c.doc.campos?.[p.id] ?? ''])))
-        setEstado({ fase: 'listo', doc: c.doc, firmante: c.firmante, venceEn: c.venceEn, preguntas })
+        setEstado({ fase: 'listo', doc: c.doc, firmante: c.firmante, venceEn: c.venceEn, preguntas, pideAcuerdo: !!c.pideAcuerdo, rubros: c.rubros ?? [] })
       })
       .catch(() => setEstado({ fase: 'error', mensaje: 'No se pudo conectar con el portal. Intenta de nuevo en unos minutos.' }))
   }, [token])
@@ -44,7 +46,7 @@ export function FirmaPublica({ token }: { token: string }) {
       const r = await fetch(`/api/firma-publica/${token}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nombre, img, comentario, metodo, respuestas }),
+        body: JSON.stringify({ nombre, img, comentario, metodo, respuestas, ...(pideAcuerdo ? { acuerdo: acuerdo === 'si', rubros: acuerdo === 'no' ? disputados : [] } : {}) }),
       })
       const c = await r.json()
       if (!r.ok) throw new Error(c.error)
@@ -60,7 +62,13 @@ export function FirmaPublica({ token }: { token: string }) {
   const nombreSugerido = estado.fase === 'listo' && firmanteActual ? (estado.doc.campos[firmanteActual.campoNombre] ?? '') : ''
   const preguntas = estado.fase === 'listo' ? estado.preguntas : []
   const pendientes = preguntas.filter((p) => !respuestaValida(p, respuestas[p.id] ?? ''))
-  const listo = leido && pendientes.length === 0
+  const pideAcuerdo = estado.fase === 'listo' && estado.pideAcuerdo
+  const rubrosDoc = estado.fase === 'listo' ? estado.rubros : []
+  const enDesacuerdo = pideAcuerdo && acuerdo === 'no'
+  const faltaReplica = pideAcuerdo && (acuerdo === '' || (enDesacuerdo && ((rubrosDoc.length > 0 && disputados.length === 0) || comentario.trim().length < MIN_MOTIVO_REPLICA)))
+  const listo = leido && pendientes.length === 0 && !faltaReplica
+  const alternar = (clave: string) => setDisputados((d) => (d.includes(clave) ? d.filter((x) => x !== clave) : [...d, clave]))
+  const varios = new Set(rubrosDoc.map((r) => r.evaluacionId)).size > 1
   const responder = (id: string, valor: string) => setRespuestas((r) => ({ ...r, [id]: valor }))
 
   return (
@@ -132,7 +140,48 @@ export function FirmaPublica({ token }: { token: string }) {
                 </div>
               )}
 
-              <Campo etiqueta="Comentario u observación (opcional)" htmlFor="comentario" ayuda="Si no estás de acuerdo con algo, puedes dejarlo escrito aquí. Quedará registrado junto a tu firma.">
+              {pideAcuerdo && (
+                <div className="flex flex-col gap-3 border-t border-line pt-4">
+                  <div>
+                    <h2 className="text-[15px] font-semibold">¿Estás de acuerdo con la evaluación?</h2>
+                    <p className="text-[13px] text-ink-2">Tu firma confirma que recibiste la retroalimentación, aunque no estés de acuerdo.</p>
+                  </div>
+                  <Segmentado<'si' | 'no' | ''>
+                    completo
+                    etiqueta="¿Estás de acuerdo con la evaluación?"
+                    valor={acuerdo}
+                    onChange={setAcuerdo}
+                    opciones={[
+                      { valor: 'si', etiqueta: 'Sí, estoy de acuerdo' },
+                      { valor: 'no', etiqueta: 'No estoy de acuerdo' },
+                    ]}
+                  />
+                  {enDesacuerdo && rubrosDoc.length > 0 && (
+                    <fieldset className="flex flex-col gap-1.5">
+                      <legend className="mb-1.5 text-[13px] font-medium">Marca los rubros con los que no estás de acuerdo</legend>
+                      {rubrosDoc.map((r) => {
+                        const clave = `${r.evaluacionId}|${r.item}`
+                        const marcado = disputados.includes(clave)
+                        return (
+                          <label key={clave} className={cx('flex cursor-pointer items-start gap-2.5 rounded-[12px] border px-3 py-2.5 text-[13.5px]', marcado ? 'border-bad bg-bad-soft' : 'border-line')}>
+                            <input type="checkbox" className="mt-0.5 size-4" checked={marcado} onChange={() => alternar(clave)} />
+                            <span>
+                              {r.topico}
+                              {varios && <span className="block text-[11.5px] text-ink-3">Evaluación {r.folio}</span>}
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </fieldset>
+                  )}
+                </div>
+              )}
+
+              <Campo
+                etiqueta={enDesacuerdo ? '¿Por qué no estás de acuerdo? (obligatorio)' : 'Comentario u observación (opcional)'}
+                htmlFor="comentario"
+                ayuda={enDesacuerdo ? `Explica con detalle (mínimo ${MIN_MOTIVO_REPLICA} caracteres). El analista revisará tu réplica y te responderá.` : 'Quedará registrado junto a tu firma.'}
+              >
                 <AreaTexto id="comentario" rows={3} maxLength={1000} value={comentario} onChange={(e) => setComentario(e.target.value)} />
               </Campo>
 
@@ -176,7 +225,13 @@ export function FirmaPublica({ token }: { token: string }) {
                 )
               ) : (
                 <p className="text-[13px] text-ink-3">
-                  {pendientes.length ? `Responde ${pendientes.length === 1 ? 'la pregunta' : `las ${pendientes.length} preguntas`} y marca la casilla para habilitar la firma.` : 'Marca la casilla para habilitar la firma.'}
+                  {pendientes.length
+                    ? `Responde ${pendientes.length === 1 ? 'la pregunta' : `las ${pendientes.length} preguntas`} y marca la casilla para habilitar la firma.`
+                    : pideAcuerdo && acuerdo === ''
+                      ? 'Indica si estás de acuerdo con la evaluación y marca la casilla para habilitar la firma.'
+                      : faltaReplica
+                        ? 'Marca los rubros con los que no estás de acuerdo y explica por qué para habilitar la firma.'
+                        : 'Marca la casilla para habilitar la firma.'}
                 </p>
               )}
             </section>

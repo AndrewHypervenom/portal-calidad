@@ -9,7 +9,7 @@ import { calcularAlertas } from '../src/lib/alertas'
 import { calcularKpis } from '../src/lib/kpis'
 import { planSemanal } from '../src/lib/muestreo'
 import { matrizProcesoTipo, porAgente, promedio } from '../src/lib/analytics'
-import { CAMPOS, camposFaltantes, preguntasColaborador, respuestaValida } from '../src/documents/reglas'
+import { CAMPOS, camposFaltantes, preguntasColaborador, respuestaValida, rubrosDisputables } from '../src/documents/reglas'
 import type { DB, Documento, Evaluacion, Resp } from '../src/lib/types'
 
 const seed = JSON.parse(readFileSync(new URL('./fixtures/seed-pruebas.json', import.meta.url), 'utf8'))
@@ -224,5 +224,42 @@ describe('vista “Tipo Llamada y Agente” (Monitoreo por proceso y tipo)', () 
     expect(vcas.celdas[2].promedio).toBeCloseTo(promedio(fraude.map((e) => e.puntaje))!, 12)
     const fila = porAgente(mon, db.agentes, db.config).get(fraude[0].agenteId)!
     expect(fila.porTipo.get(fraude[0].tipoLlamada)!.n).toBeGreaterThan(0)
+  })
+})
+
+describe('réplica del colaborador', () => {
+  it('lista los rubros en No cumple, registra la réplica y la respuesta del analista con bitácora', () => {
+    let db = base()
+    const ev = evaluacion(db, '2026-10-05')
+    db = op(db, 'evaluacion.guardar', ev)
+    const guardada = db.evaluaciones.find((e) => e.id === ev.id)!
+    const disputables = rubrosDisputables(retro(guardada), db.evaluaciones, db.catalogo.items)
+    const fallados = Object.entries(guardada.respuestas).filter(([k, r]) => r === 'N' && k in guardada.pesos).map(([k]) => k)
+    expect(disputables.map((r) => r.item).sort()).toEqual(fallados.sort())
+    expect(disputables.every((r) => r.topico && r.folio === guardada.folio)).toBe(true)
+
+    const replica = { estado: 'pendiente' as const, firmante: 'colaborador', nombre: 'Ejecutivo', rubros: [{ evaluacionId: guardada.id, item: fallados[0] }], motivo: 'Sí seleccioné la casilla correcta', fecha: '2026-10-06T10:00:00.000Z' }
+    db = op(db, 'documento.guardar', { ...retro(guardada), replica })
+    const doc = db.documentos[0]
+    expect(doc.replica?.estado).toBe('pendiente')
+    expect(db.actividad.some((a) => a.accion === 'Réplica registrada')).toBe(true)
+    expect(calcularAlertas(db, derivarPlanes(db, HOY), HOY).some((a) => a.id === `replica:${doc.id}`)).toBe(true)
+
+    db = op(db, 'documento.replica', { id: doc.id, estado: 'aceptada', justificacion: 'Revisé la grabación y tiene razón' })
+    const respondida = db.documentos.find((d) => d.id === doc.id)!
+    expect(respondida.replica?.estado).toBe('aceptada')
+    expect(respondida.replica?.respuesta?.justificacion).toBe('Revisé la grabación y tiene razón')
+    expect(respondida.replica?.rubros).toEqual(replica.rubros)
+    expect(db.actividad.some((a) => a.accion === 'Réplica aceptada')).toBe(true)
+    expect(calcularAlertas(db, derivarPlanes(db, HOY), HOY).some((a) => a.id === `replica:${doc.id}`)).toBe(false)
+  })
+
+  it('ignora respuestas con un estado inválido', () => {
+    let db = base()
+    const ev = evaluacion(db, '2026-10-05')
+    db = op(db, 'evaluacion.guardar', ev)
+    db = op(db, 'documento.guardar', { ...retro(db.evaluaciones.find((e) => e.id === ev.id)!), replica: { estado: 'pendiente', firmante: 'colaborador', nombre: 'X', rubros: [], motivo: 'No estoy de acuerdo', fecha: '2026-10-06T10:00:00.000Z' } })
+    db = op(db, 'documento.replica', { id: db.documentos[0].id, estado: 'borrada', justificacion: 'x' })
+    expect(db.documentos[0].replica?.estado).toBe('pendiente')
   })
 })

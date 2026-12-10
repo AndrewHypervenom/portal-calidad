@@ -121,6 +121,19 @@ export function calcularAlertas(db: DB, derivados: Derivados, hoy: string, ahora
   const evPorId = new Map(db.evaluaciones.map((e) => [e.id, e]))
   for (const d of db.documentos) {
     if (d.anulado) continue
+    if (d.replica?.estado === 'pendiente') {
+      const n = d.replica.rubros.length
+      add({
+        id: `replica:${d.id}`,
+        gravedad: 'alta',
+        categoria: 'firmas',
+        titulo: `Réplica pendiente de respuesta · ${nombreCorto(d.agenteNombre)}`,
+        detalle: `${NOMBRE_DOC[d.tipo]} ${d.folio}: no está de acuerdo con ${n} rubro${n === 1 ? '' : 's'}. Acéptala o recházala con una justificación.`,
+        fecha: diaLocal(d.replica.fecha),
+        destino: { tipo: 'panel', panel: 'doc', id: d.id },
+        accion: 'Responder réplica',
+      })
+    }
 
 
  for (const [clave, firma] of Object.entries(d.firmas ?? {})) {

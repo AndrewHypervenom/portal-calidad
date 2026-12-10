@@ -152,6 +152,25 @@ export function PanelEvaluacion({ id, profundidad, arriba }: { id: string; profu
       </Seccion>
 
       <Seccion titulo="Retroalimentación y documentos">
+        {docs
+          .filter((d) => d.replica && !d.anulado)
+          .map((d) => (
+            <button
+              key={`replica-${d.id}`}
+              onClick={() => abrirPanel('doc', d.id)}
+              className={cx('mb-2 flex w-full items-center justify-between gap-3 rounded-[14px] px-4 py-3 text-left', d.replica!.estado === 'pendiente' ? 'bg-warn-soft' : 'bg-surface-2/70')}
+            >
+              <span className="min-w-0">
+                <span className="block text-[13.5px] font-medium">
+                  {d.replica!.estado === 'pendiente' ? 'Réplica pendiente de respuesta' : d.replica!.estado === 'aceptada' ? 'Réplica aceptada' : 'Réplica rechazada'}
+                </span>
+                <span className="block truncate text-[12px] text-ink-2">
+                  {d.folio} · no está de acuerdo con {d.replica!.rubros.length} rubro{d.replica!.rubros.length === 1 ? '' : 's'}
+                </span>
+              </span>
+              <span className="shrink-0 text-[12.5px] font-medium text-accent-ink">{d.replica!.estado === 'pendiente' ? 'Responder' : 'Ver'}</span>
+            </button>
+          ))}
         <Grupo>
           {docs.map((d) => (
             <FilaDocumento key={d.id} doc={d} />

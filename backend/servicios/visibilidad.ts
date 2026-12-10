@@ -51,6 +51,7 @@ export function opVisible(db: DB, usuario: Usuario, op: string, payload: any) {
   if (op === 'evaluacion.guardar' || op === 'evaluacion.feedback') return propia(payload?.id)
   if (op === 'seguimiento.actualizar') return propia(payload?.evaluacionId)
   if (op === 'documento.guardar') return propia(payload?.evaluacionId)
+  if (op === 'documento.replica') return propia(db.documentos.find((d) => d.id === payload?.id)?.evaluacionId)
   return false
 }
 
@@ -71,6 +72,10 @@ export function verificarEscritura(db: DB, usuario: Usuario, op: string, payload
   }
   if (op === 'seguimiento.actualizar') {
     if (!propia(payload?.evaluacionId)) negar('Este plan pertenece a otro analista.')
+  }
+  if (op === 'documento.replica') {
+    const doc = db.documentos.find((d) => d.id === payload?.id)
+    if (!doc || !propia(doc.evaluacionId)) negar('Esta réplica pertenece a otro analista.')
   }
   if (op === 'documento.guardar' || op === 'documento.eliminar') {
     const previo = db.documentos.find((d) => d.id === payload?.id)

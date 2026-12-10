@@ -431,6 +431,20 @@ function MapaErrores({ canal, lista }: { canal: Canal; lista: { agente: Agente; 
 function Analistas() {
   const { db, evals, rango, cfg } = useVista()
   const filas = useMemo(() => porAnalista(evals, db.analistas), [evals, db.analistas])
+  const replicas = useMemo(() => {
+    const enPeriodo = new Map(evals.map((e) => [e.id, e.analistaId]))
+    const m = new Map<string, { total: number; aceptadas: number; pendientes: number }>()
+    for (const d of db.documentos) {
+      const analistaId = d.replica && !d.anulado ? enPeriodo.get(d.evaluacionId) : undefined
+      if (!analistaId) continue
+      const r = m.get(analistaId) ?? { total: 0, aceptadas: 0, pendientes: 0 }
+      r.total++
+      if (d.replica!.estado === 'aceptada') r.aceptadas++
+      if (d.replica!.estado === 'pendiente') r.pendientes++
+      m.set(analistaId, r)
+    }
+    return m
+  }, [db.documentos, evals])
   const equipo = promedio(evals.map((e) => e.puntaje))
   const hoy = hoyIso()
   const habiles = rango.desde > '2000' ? diasHabiles(rango.desde, rango.hasta < hoy ? rango.hasta : hoy) : 0
@@ -454,7 +468,8 @@ function Analistas() {
               <th className="px-3 pb-2 text-right font-medium">Vs. equipo</th>
               <th className="px-3 pb-2 text-right font-medium">Inbound</th>
               <th className="px-3 pb-2 text-right font-medium">Monitoreo</th>
-              <th className="px-5 pb-2 text-right font-medium">Críticos detectados</th>
+              <th className="px-3 pb-2 text-right font-medium">Críticos detectados</th>
+              <th className="px-5 pb-2 text-right font-medium" title="Réplicas de colaboradores: aceptadas / recibidas (pendientes)">Réplicas</th>
             </tr>
           </thead>
           <tbody>
@@ -475,7 +490,19 @@ function Analistas() {
                 <td className="px-3 py-2.5 text-right tabular text-ink-2">{a.promedio !== null && equipo !== null ? deltaPts(a.promedio - equipo) : '—'}</td>
                 <td className="px-3 py-2.5 text-right tabular">{a.porCanal.Inbound}</td>
                 <td className="px-3 py-2.5 text-right tabular">{a.porCanal.Monitoreo}</td>
-                <td className="px-5 py-2.5 text-right tabular">{a.criticos}</td>
+                <td className="px-3 py-2.5 text-right tabular">{a.criticos}</td>
+                <td className="px-5 py-2.5 text-right tabular whitespace-nowrap">
+                  {(() => {
+                    const r = replicas.get(a.analista.id)
+                    if (!r) return <span className="text-ink-3">—</span>
+                    return (
+                      <span title={`${r.aceptadas} aceptadas de ${r.total} recibidas${r.pendientes ? `, ${r.pendientes} pendientes` : ''}`}>
+                        {r.aceptadas}/{r.total}
+                        {r.pendientes > 0 && <span className="ml-1 text-[11.5px] font-semibold text-warn-ink">({r.pendientes} pend.)</span>}
+                      </span>
+                    )
+                  })()}
+                </td>
               </tr>
             ))}
           </tbody>

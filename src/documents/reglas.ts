@@ -1,4 +1,4 @@
-import type { Documento, Evaluacion, TipoDoc } from '../lib/types'
+import type { Documento, Evaluacion, RubroReplica, TipoDoc } from '../lib/types'
 import { firmasCompletas, obligatorios } from '../shared/firmantes.js'
 
 export const NOMBRE_DOC: Record<TipoDoc, string> = {
@@ -70,6 +70,28 @@ export const CAMPOS: Record<TipoDoc, CampoDoc[]> = {
     { id: 'talentoHumano', etiqueta: 'Talento Humano' },
   ],
 }
+
+export interface RubroDisputable extends RubroReplica {
+  folio: string
+  topico: string
+}
+
+export function evaluacionesDelDocumento(doc: Documento) {
+  return [doc.evaluacionId, ...(doc.evaluacionesExtra ?? [])]
+}
+
+export function rubrosDisputables(doc: Documento, evaluaciones: Evaluacion[], items: Record<string, { topico: string }>): RubroDisputable[] {
+  const ids = new Set(evaluacionesDelDocumento(doc))
+  return evaluaciones
+    .filter((e) => ids.has(e.id))
+    .flatMap((e) =>
+      Object.entries(e.respuestas)
+        .filter(([k, r]) => r === 'N' && k in e.pesos)
+        .map(([item]) => ({ evaluacionId: e.id, item, folio: e.folio, topico: items[item]?.topico ?? item })),
+    )
+}
+
+export const MIN_MOTIVO_REPLICA = 10
 
 export const FIRMANTE_QUE_RESPONDE: Partial<Record<TipoDoc, string>> = { retro: 'colaborador' }
 
