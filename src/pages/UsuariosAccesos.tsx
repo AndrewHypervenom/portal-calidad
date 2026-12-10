@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, KeyRound, Pencil, Plus, Search, ShieldCheck, Trash2, UserCheck, Users } from 'lucide-react'
+import { Copy, KeyRound, MessageSquare, Pencil, Plus, Search, ShieldCheck, Trash2, UserCheck, Users } from 'lucide-react'
 import { useVista } from '../lib/vista'
 import { useSesion } from '../lib/sesion'
 import { normalizar } from '../lib/format'
@@ -350,10 +350,34 @@ function FormularioUsuario({
   )
 }
 
+function mensajeAcceso(datos: Credenciales) {
+  const nombre = datos.nombre.trim().split(/\s+/)[0] || datos.nombre
+  return [
+    `Hola ${nombre}, te comparto tu acceso al Portal de Calidad:`,
+    '',
+    `Enlace: ${window.location.origin}`,
+    `Usuario: ${datos.correo}`,
+    `Contraseña temporal: ${datos.clave}`,
+    '',
+    'Al ingresar, el portal te pedirá crear tu propia contraseña. Esta contraseña temporal deja de servir en cuanto la cambies.',
+  ].join('\n')
+}
+
 function ClaveTemporal({ datos, onCerrar }: { datos: Credenciales; onCerrar: () => void }) {
-  async function copiar() {
-    await navigator.clipboard.writeText(`Portal de Calidad\nUsuario: ${datos.correo}\nContraseña temporal: ${datos.clave}`)
-    avisar({ tipo: 'exito', titulo: 'Datos de acceso copiados' })
+  const mensaje = mensajeAcceso(datos)
+
+  async function copiar(texto: string, titulo: string) {
+    try {
+      await navigator.clipboard.writeText(texto)
+      avisar({ tipo: 'exito', titulo })
+    } catch {
+      avisar({ tipo: 'error', titulo: 'No se pudo copiar', texto: 'Selecciona el texto y cópialo manualmente.' })
+    }
+  }
+
+  function enviarPorTeams() {
+    const url = `https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(datos.correo)}&message=${encodeURIComponent(mensaje)}`
+    window.open(url, '_blank', 'noopener,noreferrer')
   }
 
   return (
@@ -364,11 +388,16 @@ function ClaveTemporal({ datos, onCerrar }: { datos: Credenciales; onCerrar: () 
         <p className="mt-2 text-[12px] text-ink-2">Contraseña temporal</p>
         <p className="font-mono text-[18px] font-semibold tracking-wide select-all">{datos.clave}</p>
       </div>
-      <p className="mt-3 text-[13px] text-ink-2">Compártela por un medio privado. Al ingresar se le pedirá crear su propia contraseña. Por seguridad, no se volverá a mostrar.</p>
-      <div className="mt-5 flex justify-end gap-2">
+      <p className="mt-3 text-[13px] text-ink-2">
+        <span className="font-medium text-ink">Enviar por Teams</span> abre el chat con {datos.nombre.split(' ')[0]} y el mensaje ya escrito; revísalo y presiona Enviar. Al ingresar se le pedirá crear su propia contraseña. Por seguridad, la contraseña no se volverá a mostrar aquí.
+      </p>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
         <Boton onClick={onCerrar}>Listo</Boton>
-        <Boton variante="primario" icono={<Copy className="size-4" />} onClick={copiar}>
-          Copiar datos de acceso
+        <Boton icono={<Copy className="size-4" />} onClick={() => void copiar(mensaje, 'Mensaje copiado')}>
+          Copiar mensaje
+        </Boton>
+        <Boton variante="primario" icono={<MessageSquare className="size-4" />} onClick={enviarPorTeams}>
+          Enviar por Teams
         </Boton>
       </div>
     </Modal>
