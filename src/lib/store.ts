@@ -1,7 +1,12 @@
 import { useSyncExternalStore } from 'react'
 import { aplicar, crearDbDesdeSeed, migrarDb } from '../shared/reducer.js'
-import type { DB, OpName } from './types'
+import type { DB, Documento, OpName } from './types'
 import { uid } from './format'
+import { cerrarSesion, useSesion } from './sesion'
+import { avisar } from '../components/feedback'
+import { abrirPanel } from './router'
+import { NOMBRE_DOC } from '../documents/reglas'
+import { firmanteDe } from '../shared/firmantes.js'
 
 export type Modo = 'servidor' | 'local'
 export type Conexion = 'conectando' | 'en-linea' | 'reconectando' | 'local'
@@ -24,6 +29,24 @@ interface MensajeOp {
 
 const IDB_NOMBRE = 'portal-calidad'
 const IDB_CLAVE = 'db'
+
+
+function avisarFirmaPorEnlace(m: MensajeOp) {
+  const por = String(m.por ?? '')
+  if (m.op !== 'documento.guardar' || !por.endsWith('(firma por enlace)')) return
+  const doc = m.payload as Documento
+  const [clave] = Object.entries(doc.firmas ?? {})
+    .filter(([, f]) => f?.via === 'enlace')
+    .sort(([, a], [, b]) => b!.fecha.localeCompare(a!.fecha))[0] ?? []
+  const rol = clave ? firmanteDe(doc.tipo, clave)?.corto : undefined
+  avisar({
+    tipo: 'exito',
+    titulo: 'Firma recibida por enlace',
+    texto: `${por.replace(' (firma por enlace)', '')}${rol ? ` (${rol.toLowerCase()})` : ''} firmó ${NOMBRE_DOC[doc.tipo]} ${doc.folio}.`,
+    acciones: [{ etiqueta: 'Ver documento', onClick: () => abrirPanel('doc', doc.id) }],
+    duracion: 12000,
+  })
+}
 
 function idb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -72,6 +95,7 @@ class Store {
   private sondeo: ReturnType<typeof setInterval> | null = null
   private temporizador: ReturnType<typeof setTimeout> | null = null
   private recargando = false
+  private recargaPendiente = false
   por = ''
 
   subscribe = (fn: () => void) => {
@@ -91,6 +115,11 @@ class Store {
   async iniciar() {
     try {
       const r = await fetch('/api/estado', { cache: 'no-store' })
+      
+      if (r.status === 401) {
+        await cerrarSesion()
+        return
+      }
       if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) throw new Error('sin api')
       const db = (await r.json()) as DB
       this.set({ db, modo: 'servidor', conexion: 'en-linea', error: null })
@@ -117,7 +146,15 @@ class Store {
       this.set({ conexion: 'en-linea' })
       if (rev !== this.estado.db?.rev) void this.recargar()
     })
-    es.addEventListener('op', (e) => this.recibir(JSON.parse((e as MessageEvent).data)))
+    es.addEventListener('rev', (e) => {
+      const { rev } = JSON.parse((e as MessageEvent).data)
+      if (rev !== this.estado.db?.rev) void this.recargar()
+    })
+    es.addEventListener('op', (e) => {
+      const m = JSON.parse((e as MessageEvent).data) as MensajeOp
+      this.recibir(m)
+      avisarFirmaPorEnlace(m)
+    })
     es.onerror = () => {
       if (!this.sondeo) this.set({ conexion: 'reconectando' })
     }
@@ -164,13 +201,21 @@ class Store {
   }
 
   async recargar() {
-    if (this.estado.modo !== 'servidor' || this.recargando) return
+    if (this.estado.modo !== 'servidor') return
+    if (this.recargando) {
+      this.recargaPendiente = true
+      return
+    }
     this.recargando = true
     try {
       const r = await fetch('/api/estado', { cache: 'no-store' })
       if (r.ok) this.set({ db: (await r.json()) as DB })
     } finally {
       this.recargando = false
+      if (this.recargaPendiente) {
+        this.recargaPendiente = false
+        void this.recargar()
+      }
     }
   }
 
@@ -210,6 +255,10 @@ class Store {
       throw new Error('No hay conexión con el servidor; el cambio no se guardó.')
     }
     const cuerpo = await resp.json()
+    if (resp.status === 401) {
+      await cerrarSesion()
+      throw new Error('Tu sesión venció. Vuelve a iniciar sesión.')
+    }
     if (!resp.ok) {
       await this.recargar()
       throw new Error(cuerpo.error || 'No se pudo guardar el cambio')
@@ -225,8 +274,28 @@ export function useStore(): EstadoStore {
   return useSyncExternalStore(store.subscribe, store.get, store.get)
 }
 
-export function useDb(): DB {
+export function useDbCompleta(): DB {
   const { db } = useStore()
   if (!db) throw new Error('Base de datos no cargada')
   return db
 }
+
+export function useAnalistaPropio(): string | null {
+  const { perfil } = useSesion()
+  return perfil?.rol === 'analista' ? (perfil.analista_id ?? '') : null
+}
+
+const vistasPropias = new WeakMap<DB, { analistaId: string; db: DB }>()
+
+export function soloPropias(db: DB, analistaId: string | null): DB {
+  if (analistaId === null) return db
+  const hit = vistasPropias.get(db)
+  if (hit && hit.analistaId === analistaId) return hit.db
+  const propia = { ...db, evaluaciones: db.evaluaciones.filter((e) => e.analistaId === analistaId) }
+  vistasPropias.set(db, { analistaId, db: propia })
+  return propia
+}
+
+export function useDb(): DB {
+  return soloPropias(useDbCompleta(), useAnalistaPropio())
+}

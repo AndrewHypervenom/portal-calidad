@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Archive, CheckCircle2, Circle, Download, FileSignature, History, Search, ShieldAlert, Target, XCircle } from 'lucide-react'
 import type { TipoDoc } from '../lib/types'
 import { useVista } from '../lib/vista'
-import { store } from '../lib/store'
+import { store, useAnalistaPropio } from '../lib/store'
 import { abrirPanel, ir, setParams, useRuta } from '../lib/router'
 import { planAbierto, ETIQUETA_ESTADO, type EstadoPlan, type Plan } from '../lib/plans'
 import { diaLocal, fechaCorta, fechaMedia } from '../lib/dates'
@@ -12,14 +12,40 @@ import { NOMBRE_DOC, NOMBRE_DOC_CORTO, camposFaltantes, estadoFirmas } from '../
 import { ETIQUETA_SEMAFORO } from '../lib/scoring'
 import { EncabezadoPagina } from '../components/Layout'
 import { avisar, confirmar } from '../components/feedback'
-import { Boton, Entrada, EstadoPlanPill, Insignia, NivelBadge, Puntaje, Segmentado, Tarjeta, Vacio, cx } from '../components/ui'
+import { Boton, Entrada, EstadoPlanPill, Insignia, NivelBadge, Puntaje, Segmentado, Selector, Tarjeta, Vacio, cx } from '../components/ui'
 
 type FiltroPlan = 'abiertos' | 'vencido' | 'verificacion' | 'pendiente' | 'reincide' | 'cerrado' | 'historico' | 'todos'
+
+function useFiltroAnalista() {
+  const ruta = useRuta()
+  const propio = useAnalistaPropio()
+  return propio === null ? ruta.params.get('analista') ?? '' : ''
+}
+
+function FiltroAnalista() {
+  const { db } = useVista()
+  const propio = useAnalistaPropio()
+  const valor = useFiltroAnalista()
+  if (propio !== null) return null
+  return (
+    <Selector aria-label="Analista" value={valor} onChange={(e) => setParams({ analista: e.target.value || null })} className="w-auto min-w-[190px]">
+      <option value="">Todos los analistas</option>
+      {db.analistas
+        .filter((a) => a.activo || a.id === valor)
+        .map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.nombre}
+          </option>
+        ))}
+    </Selector>
+  )
+}
 
 export function Seguimiento() {
   const ruta = useRuta()
   const sub = ruta.sub === 'documentos' ? 'documentos' : 'planes'
   const { db } = useVista()
+  const propio = useAnalistaPropio()
   const porFirmar = db.documentos.filter((d) => !d.anulado && !estadoFirmas(d).completo).length
   return (
     <div>
@@ -37,6 +63,9 @@ export function Seguimiento() {
           />
         }
       />
+      {propio !== null && (
+        <p className="mb-3 rounded-[14px] bg-accent-soft px-4 py-2.5 text-[13px] text-accent-ink">Mostrando tus planes y documentos: los de las evaluaciones que hiciste tú.</p>
+      )}
       {sub === 'planes' ? <Planes /> : <Documentos />}
     </div>
   )
@@ -62,7 +91,11 @@ function Planes() {
   const nivelF = ruta.params.get('nivel') ?? ''
   const [ocupado, setOcupado] = useState(false)
 
-  const delCanal = useMemo(() => derivados.planes.filter((p) => canal === 'todos' || p.ev.canal === canal), [derivados.planes, canal])
+  const analistaF = useFiltroAnalista()
+  const delCanal = useMemo(
+    () => derivados.planes.filter((p) => (canal === 'todos' || p.ev.canal === canal) && (!analistaF || p.ev.analistaId === analistaF)),
+    [derivados.planes, canal, analistaF],
+  )
   const enPeriodo = (p: Plan) => p.ev.fechaEvaluacion >= rango.desde && p.ev.fechaEvaluacion <= rango.hasta
   const abiertos = delCanal.filter(planAbierto)
   const historicos = delCanal.filter((p) => p.estado === 'historico')
@@ -175,6 +208,7 @@ function Planes() {
       <Tarjeta className="mb-4 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Entrada prefijo={<Search className="size-4" />} placeholder="Buscar ejecutivo, folio o rubro…" value={q} onChange={(e) => setParams({ q: e.target.value })} className="min-w-[220px] flex-1" />
+          <FiltroAnalista />
           <Segmentado
             tam="sm"
             valor={nivelF}
@@ -287,9 +321,12 @@ function Documentos() {
   const tipo = (ruta.params.get('tipo') ?? '') as TipoDoc | ''
   const est = ruta.params.get('firma') ?? ''
   const q = ruta.params.get('q') ?? ''
+  const analistaF = useFiltroAnalista()
   const lista = useMemo(() => {
     const n = normalizar(q)
+    const delAnalista = analistaF ? new Set(db.evaluaciones.filter((e) => e.analistaId === analistaF).map((e) => e.id)) : null
     return db.documentos
+      .filter((d) => !delAnalista || delAnalista.has(d.evaluacionId))
       .filter((d) => (!tipo || d.tipo === tipo) && (!n || normalizar(`${d.folio} ${d.agenteNombre} ${d.agenteId}`).includes(n)))
       .filter((d) => {
         const f = estadoFirmas(d)
@@ -299,13 +336,14 @@ function Documentos() {
         return true
       })
       .sort((a, b) => b.creadoEn.localeCompare(a.creadoEn))
-  }, [db.documentos, tipo, est, q])
+  }, [db.documentos, db.evaluaciones, tipo, est, q, analistaF])
 
   return (
     <>
       <Tarjeta className="mb-4 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Entrada prefijo={<Search className="size-4" />} placeholder="Buscar folio o ejecutivo…" value={q} onChange={(e) => setParams({ q: e.target.value })} className="min-w-[220px] flex-1" />
+          <FiltroAnalista />
           <Segmentado<TipoDoc | ''>
             tam="sm"
             valor={tipo}

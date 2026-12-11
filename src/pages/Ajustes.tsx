@@ -1,21 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, Database, Download, FileSpreadsheet, Plus, RotateCcw, Search, ShieldAlert, Upload, X } from 'lucide-react'
-import type { Agente, Analista, Canal, CriticoModo, DB, Dictamen, Evaluacion } from '../lib/types'
+import { useRef, useState } from 'react'
+import { AlertTriangle, Check, Database, Download, FileSpreadsheet, RotateCcw, ShieldAlert, Upload, X } from 'lucide-react'
+import type { Agente, Analista, CriticoModo, DB, Evaluacion } from '../lib/types'
 import { useVista } from '../lib/vista'
 import { store, useStore } from '../lib/store'
 import { ir, setParams, useRuta } from '../lib/router'
 import { bloquesDeCedula, cedulaPorId } from '../lib/catalog'
 import { leerAcumulado, exportarLibro, hojasEvaluaciones, type ResultadoImport } from '../lib/excel'
 import { diaLocal, fechaMedia, hoyIso } from '../lib/dates'
-import { normalizar, num, pct } from '../lib/format'
+import { num, pct } from '../lib/format'
 import { NOMBRE_DOC, estadoFirmas } from '../documents/reglas'
 import { categoriaActividad, NOMBRE_CATEGORIA_ACTIVIDAD } from '../lib/actividad'
 import { desviacionCalibracion } from '../lib/kpis'
 import { EncabezadoPagina } from '../components/Layout'
+import { UsuariosAccesos } from './UsuariosAccesos'
+import { AnalistasCalidad } from './AnalistasCalidad'
+import { EjecutivosAjustes } from './EjecutivosAjustes'
 import { avisar, confirmar } from '../components/feedback'
-import { AreaTexto, Boton, Campo, EncabezadoTarjeta, Entrada, Insignia, Interruptor, Segmentado, Selector, Tarjeta, cx } from '../components/ui'
+import { AreaTexto, Boton, Campo, EncabezadoTarjeta, Entrada, Insignia, Segmentado, Selector, Tarjeta, cx } from '../components/ui'
 
-type Sub = 'general' | 'ejecutivos' | 'analistas' | 'catalogo' | 'datos'
+type Sub = 'general' | 'ejecutivos' | 'analistas' | 'usuarios' | 'catalogo' | 'datos'
 
 export function Ajustes() {
   const ruta = useRuta()
@@ -31,12 +34,13 @@ export function Ajustes() {
             { valor: 'general', etiqueta: 'General y firmantes' },
             { valor: 'ejecutivos', etiqueta: 'Ejecutivos' },
             { valor: 'analistas', etiqueta: 'Analistas' },
+            { valor: 'usuarios', etiqueta: 'Usuarios y accesos' },
             { valor: 'catalogo', etiqueta: 'Catálogo de cédulas' },
             { valor: 'datos', etiqueta: 'Datos, respaldo e importación' },
           ]}
         />
       </div>
-      {sub === 'ejecutivos' ? <Ejecutivos /> : sub === 'analistas' ? <Analistas /> : sub === 'catalogo' ? <Catalogo /> : sub === 'datos' ? <Datos /> : <General />}
+      {sub === 'ejecutivos' ? <EjecutivosAjustes /> : sub === 'analistas' ? <AnalistasCalidad /> : sub === 'usuarios' ? <UsuariosAccesos /> : sub === 'catalogo' ? <Catalogo /> : sub === 'datos' ? <Datos /> : <General />}
     </div>
   )
 }
@@ -99,242 +103,6 @@ function General() {
           {texto('talentoHumano', 'Talento Humano')}
         </div>
       </Tarjeta>
-    </div>
-  )
-}
-
-const PROCESOS_POR_CANAL: Record<Canal, string[]> = { Inbound: ['Inbound'], Monitoreo: ['Monitoreo', 'VCAS', 'VRM', 'ATM', 'Back Up', 'Autorizaciones', 'Supervisión'] }
-
-function Ejecutivos() {
-  const { db } = useVista()
-  const [q, setQ] = useState('')
-  const [canal, setCanal] = useState<'todos' | Canal>('todos')
-  const [edicion, setEdicion] = useState<(Agente & { idAnterior?: string }) | null>(null)
-  const formulario = useRef<HTMLDivElement>(null)
-  const claveEdicion = edicion ? edicion.idAnterior ?? 'nuevo' : null
-  useEffect(() => {
-    if (!claveEdicion) return
-    setTimeout(() => {
-      formulario.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      formulario.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
-    }, 50)
-  }, [claveEdicion])
-  const lista = useMemo(() => {
-    const n = normalizar(q)
-    return db.agentes
-      .filter((a) => (canal === 'todos' || a.canal === canal) && (!n || normalizar(`${a.nombre} ${a.id} ${a.proceso} ${a.supervisor ?? ''}`).includes(n)))
-      .sort((a, b) => Number(b.activo) - Number(a.activo) || a.canal.localeCompare(b.canal) || a.nombre.localeCompare(b.nombre, 'es'))
-  }, [db.agentes, q, canal])
-  const conteo = (id: string) => db.evaluaciones.filter((e) => e.agenteId === id).length
-
-  const guardar = async () => {
-    if (!edicion) return
-    const id = edicion.id.trim().toUpperCase()
-    if (!id || !edicion.nombre.trim()) {
-      avisar({ tipo: 'error', titulo: 'Falta el ID o el nombre' })
-      return
-    }
-    if (id !== edicion.idAnterior && db.agentes.some((a) => a.id === id)) {
-      avisar({ tipo: 'error', titulo: 'Ese ID ya existe', texto: 'Usa otro identificador.' })
-      return
-    }
-    if (edicion.idAnterior && id !== edicion.idAnterior && conteo(edicion.idAnterior)) {
-      const ok = await confirmar({ titulo: 'Cambiar el ID', texto: `Se actualizarán ${conteo(edicion.idAnterior)} evaluaciones y sus documentos al nuevo ID ${id}.`, confirmar: 'Cambiar' })
-      if (!ok) return
-    }
-    const ag: Agente & { idAnterior?: string } = { ...edicion, id, nombre: edicion.nombre.trim(), idProvisional: edicion.idProvisional && id === edicion.idAnterior ? true : undefined }
-    await store.op('agente.guardar', ag)
-    setEdicion(null)
-    avisar({ tipo: 'exito', titulo: 'Ejecutivo guardado', texto: `${ag.nombre} (${ag.id})` })
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      <Tarjeta className="p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Entrada prefijo={<Search className="size-4" />} placeholder="Buscar ejecutivo, ID, proceso o supervisor…" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-[220px] flex-1" />
-          <Segmentado<'todos' | Canal>
-            tam="sm"
-            valor={canal}
-            onChange={setCanal}
-            opciones={[
-              { valor: 'todos', etiqueta: 'Todos' },
-              { valor: 'Inbound', etiqueta: 'Inbound' },
-              { valor: 'Monitoreo', etiqueta: 'Monitoreo' },
-            ]}
-          />
-          <Boton variante="primario" tam="sm" icono={<Plus className="size-4" />} onClick={() => setEdicion({ id: '', nombre: '', canal: canal === 'todos' ? 'Inbound' : canal, proceso: canal === 'Monitoreo' ? 'Monitoreo' : 'Inbound', activo: true })}>
-            Agregar ejecutivo
-          </Boton>
-        </div>
-      </Tarjeta>
-
-      {edicion && (
-        <div ref={formulario} className="scroll-mt-24">
-        <Tarjeta className="anim-aparecer p-5">
-          <h3 className="mb-4 text-[15px] font-semibold">{edicion.idAnterior ? `Editar ${edicion.idAnterior}` : 'Nuevo ejecutivo'}</h3>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <Campo etiqueta="ID (usuario / número de empleado)" ayuda={edicion.idProvisional ? 'ID provisional generado en la migración: reemplázalo por el real.' : undefined}>
-              <Entrada value={edicion.id} onChange={(e) => setEdicion({ ...edicion, id: e.target.value })} placeholder="DCA1234 o iniciales" />
-            </Campo>
-            <Campo etiqueta="Nombre completo" className="md:col-span-2">
-              <Entrada value={edicion.nombre} onChange={(e) => setEdicion({ ...edicion, nombre: e.target.value })} />
-            </Campo>
-            <Campo etiqueta="Canal">
-              <Segmentado<Canal>
-                completo
-                valor={edicion.canal}
-                onChange={(c) => setEdicion({ ...edicion, canal: c, proceso: PROCESOS_POR_CANAL[c][0] })}
-                opciones={[
-                  { valor: 'Inbound', etiqueta: 'Inbound' },
-                  { valor: 'Monitoreo', etiqueta: 'Monitoreo' },
-                ]}
-              />
-            </Campo>
-            <Campo etiqueta="Proceso">
-              <Selector value={edicion.proceso} onChange={(e) => setEdicion({ ...edicion, proceso: e.target.value })}>
-                {PROCESOS_POR_CANAL[edicion.canal].map((p) => (
-                  <option key={p}>{p}</option>
-                ))}
-              </Selector>
-            </Campo>
-            <Campo etiqueta="Supervisor(a)">
-              <Entrada value={edicion.supervisor ?? ''} onChange={(e) => setEdicion({ ...edicion, supervisor: e.target.value })} placeholder={db.config.supervisorOperaciones} />
-            </Campo>
-            <Campo etiqueta="Fecha de ingreso" ayuda="Durante 60 días entra al segmento de nuevo ingreso del muestreo y al seguimiento de nuevos ingresos.">
-              <Entrada type="date" value={edicion.fechaIngreso ?? ''} max={hoyIso()} onChange={(e) => setEdicion({ ...edicion, fechaIngreso: e.target.value })} />
-            </Campo>
-            {edicion.fechaIngreso && (
-              <Campo etiqueta="Dictamen del periodo de prueba" ayuda="Corte 3 (día 30). Alimenta el KPI “Nuevos ingresos que acreditan”.">
-                <Segmentado<Dictamen | ''>
-                  completo
-                  valor={edicion.dictamen ?? ''}
-                  onChange={(v) => setEdicion({ ...edicion, dictamen: v || undefined, fechaDictamen: v ? edicion.fechaDictamen || hoyIso() : undefined })}
-                  opciones={[
-                    { valor: '', etiqueta: 'Pendiente' },
-                    { valor: 'acredita', etiqueta: 'Acredita' },
-                    { valor: 'no-acredita', etiqueta: 'No acredita' },
-                  ]}
-                />
-              </Campo>
-            )}
-            <Campo etiqueta="Activo">
-              <div className="flex h-9 items-center gap-3">
-                <Interruptor etiqueta="Activo" activo={edicion.activo} onChange={(v) => setEdicion({ ...edicion, activo: v })} />
-                <span className="text-[13px] text-ink-2">{edicion.activo ? 'Se evalúa y cuenta en cobertura' : 'Inactivo: se conserva su historial'}</span>
-              </div>
-            </Campo>
-          </div>
-          <div className="mt-5 flex justify-end gap-2">
-            <Boton onClick={() => setEdicion(null)}>Cancelar</Boton>
-            <Boton variante="primario" icono={<Check className="size-4" />} onClick={guardar}>
-              Guardar
-            </Boton>
-          </div>
-        </Tarjeta>
-        </div>
-      )}
-
-      <Tarjeta className="overflow-hidden">
-        <div className="desplazable overflow-x-auto">
-          <table className="w-full min-w-[760px] text-[13px]">
-            <thead>
-              <tr className="text-left text-[12px] text-ink-2">
-                <th className="px-5 pt-4 pb-2 font-medium">ID</th>
-                <th className="px-3 pt-4 pb-2 font-medium">Nombre</th>
-                <th className="px-3 pt-4 pb-2 font-medium">Canal · proceso</th>
-                <th className="px-3 pt-4 pb-2 font-medium">Supervisor</th>
-                <th className="px-3 pt-4 pb-2 text-right font-medium">Evaluaciones</th>
-                <th className="px-5 pt-4 pb-2 font-medium">Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lista.map((a) => (
-                <tr key={a.id} onClick={() => setEdicion({ ...a, idAnterior: a.id })} className={cx('cursor-pointer border-t border-line hover:bg-hover', !a.activo && 'opacity-60')}>
-                  <td className="px-5 py-2.5 font-medium tabular">
-                    {a.id} {a.idProvisional && <Insignia tono="ambar">provisional</Insignia>}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    {a.nombre}
-                    {a.alias?.length ? <p className="text-[11.5px] text-ink-3">También aparece como: {a.alias.join(', ')}</p> : null}
-                  </td>
-                  <td className="px-3 py-2.5 text-ink-2">
-                    {a.canal} · {a.proceso}
-                  </td>
-                  <td className="px-3 py-2.5 text-ink-2">{a.supervisor || '—'}</td>
-                  <td className="px-3 py-2.5 text-right tabular">{conteo(a.id)}</td>
-                  <td className="px-5 py-2.5">{a.activo ? <Insignia tono="verde">Activo</Insignia> : <Insignia>Inactivo</Insignia>}
-                    {a.dictamen && <Insignia tono={a.dictamen === 'acredita' ? 'verde' : 'rojo'} className="ml-1">{a.dictamen === 'acredita' ? 'Acredita' : 'No acredita'}</Insignia>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="border-t border-line px-5 py-3 text-[12px] text-ink-3">
-          {lista.length} ejecutivos. Fusionados desde las hojas “Ejecutivos” de Inbound y Monitoreo y “AGENTES” del modelo; los marcados como provisionales no tenían ID en los Excel.
-        </p>
-      </Tarjeta>
-    </div>
-  )
-}
-
-function Analistas() {
-  const { db } = useVista()
-  const [edicion, setEdicion] = useState<Analista | null>(null)
-  const guardar = async () => {
-    if (!edicion?.nombre.trim()) return
-    const id = edicion.id || normalizar(edicion.nombre).replace(/\s+/g, '-')
-    await store.op('analista.guardar', { ...edicion, id, nombre: edicion.nombre.trim(), corto: edicion.corto.trim() || edicion.nombre.trim() })
-    setEdicion(null)
-  }
-  return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <Tarjeta className="overflow-hidden">
-        <div className="flex items-center justify-between px-5 pt-4 pb-2">
-          <h3 className="text-[15px] font-semibold">Analistas de calidad</h3>
-          <Boton tam="sm" variante="primario" icono={<Plus className="size-4" />} onClick={() => setEdicion({ id: '', nombre: '', corto: '', activo: true, alias: [] })}>
-            Agregar
-          </Boton>
-        </div>
-        <ul>
-          {db.analistas.map((a) => (
-            <li key={a.id}>
-              <button onClick={() => setEdicion({ ...a })} className={cx('flex w-full items-center gap-3 border-t border-line px-5 py-3 text-left hover:bg-hover', !a.activo && 'opacity-60')}>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{a.nombre}</span>
-                  <span className="block text-[12px] text-ink-2">
-                    {a.corto} · {db.evaluaciones.filter((e) => e.analistaId === a.id).length} evaluaciones
-                  </span>
-                </span>
-                {a.activo ? <Insignia tono="verde">Activo</Insignia> : <Insignia>Inactivo</Insignia>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Tarjeta>
-      {edicion && (
-        <Tarjeta className="anim-aparecer h-fit p-5">
-          <h3 className="mb-4 text-[15px] font-semibold">{edicion.id ? 'Editar analista' : 'Nuevo analista'}</h3>
-          <div className="flex flex-col gap-3">
-            <Campo etiqueta="Nombre completo">
-              <Entrada value={edicion.nombre} onChange={(e) => setEdicion({ ...edicion, nombre: e.target.value })} />
-            </Campo>
-            <Campo etiqueta="Nombre corto">
-              <Entrada value={edicion.corto} onChange={(e) => setEdicion({ ...edicion, corto: e.target.value })} />
-            </Campo>
-            <div className="flex items-center gap-3">
-              <Interruptor etiqueta="Activo" activo={edicion.activo} onChange={(v) => setEdicion({ ...edicion, activo: v })} />
-              <span className="text-[13px] text-ink-2">Activo (aparece en los formularios)</span>
-            </div>
-          </div>
-          <div className="mt-5 flex justify-end gap-2">
-            <Boton onClick={() => setEdicion(null)}>Cancelar</Boton>
-            <Boton variante="primario" onClick={guardar}>
-              Guardar
-            </Boton>
-          </div>
-        </Tarjeta>
-      )}
     </div>
   )
 }

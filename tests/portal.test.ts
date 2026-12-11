@@ -9,10 +9,10 @@ import { calcularAlertas } from '../src/lib/alertas'
 import { calcularKpis } from '../src/lib/kpis'
 import { planSemanal } from '../src/lib/muestreo'
 import { matrizProcesoTipo, porAgente, promedio } from '../src/lib/analytics'
-import { camposFaltantes } from '../src/documents/reglas'
+import { CAMPOS, camposFaltantes, preguntasColaborador, respuestaValida, rubrosDisputables } from '../src/documents/reglas'
 import type { DB, Documento, Evaluacion, Resp } from '../src/lib/types'
 
-const seed = JSON.parse(readFileSync(new URL('../public/seed.json', import.meta.url), 'utf8'))
+const seed = JSON.parse(readFileSync(new URL('./fixtures/seed-pruebas.json', import.meta.url), 'utf8'))
 const HOY = '2026-10-05'
 const base = (): DB => crearDbDesdeSeed(seed, '2026-10-02T12:00:00.000Z')
 let n = 0
@@ -96,13 +96,20 @@ describe('firmas y feedback', () => {
     expect(db.actividad[0].accion).toBe('Firma retirada')
   })
 
-  it('“Falta llenar”: la retroalimentación con hallazgos exige compromiso, causa y si desconocía la información', () => {
+  it('la retroalimentación con hallazgos le pide al colaborador compromiso, causa y si desconocía la información', () => {
     const db = base()
     const ev = evaluacion(db, '2026-10-05')
-    expect(camposFaltantes(retro(ev), ev).map((f) => f.id)).toEqual(['compromiso', 'porQue', 'desconocia'])
-    expect(camposFaltantes(retro(ev, { compromiso: 'Me comprometo a cerrar Falcon correctamente', porQue: 'Desconocía el cierre', desconocia: 'Sí' }), ev)).toEqual([])
+    expect(camposFaltantes(retro(ev), ev)).toEqual([])
+    expect(preguntasColaborador(retro(ev), ev).map((p) => p.id)).toEqual(['compromiso', 'porQue', 'desconocia', 'cc'])
+    const [compromiso, , desconocia, cc] = CAMPOS.retro.filter((c) => c.delColaborador)
+    expect(respuestaValida(cc, '1.023.456.789')).toBe(true)
+    expect(respuestaValida(cc, '12a45')).toBe(false)
+    expect(respuestaValida(compromiso, 'Me comprometo a ')).toBe(false)
+    expect(respuestaValida(compromiso, 'Me comprometo a cerrar Falcon correctamente')).toBe(true)
+    expect(respuestaValida(desconocia, 'Tal vez')).toBe(false)
+    expect(camposFaltantes(retro(ev, { supervisor: '' }), ev).map((f) => f.id)).toEqual(['supervisor'])
     const perfecta = { ...ev, respuestas: Object.fromEntries(Object.keys(ev.respuestas).map((k) => [k, 'S' as Resp])) }
-    expect(camposFaltantes(retro(perfecta), perfecta)).toEqual([])
+    expect(preguntasColaborador(retro(perfecta), perfecta).map((p) => p.id)).toEqual(['cc'])
   })
 })
 
@@ -111,7 +118,7 @@ describe('centro de alertas', () => {
     let db = base()
     const ev = evaluacion(db, sumarDias(HOY, -3))
     db = op(db, 'evaluacion.guardar', ev)
-    db = op(db, 'documento.guardar', retro(ev))
+    db = op(db, 'documento.guardar', retro(ev, { supervisor: '' }))
     let alertas = calcularAlertas(db, derivarPlanes(db, HOY), HOY, new Date('2026-10-05T18:00:00Z'))
     const fb = alertas.find((a) => a.id === `feedback:${ev.id}`)
     expect(fb?.gravedad).toBe('alta')
@@ -217,5 +224,42 @@ describe('vista “Tipo Llamada y Agente” (Monitoreo por proceso y tipo)', () 
     expect(vcas.celdas[2].promedio).toBeCloseTo(promedio(fraude.map((e) => e.puntaje))!, 12)
     const fila = porAgente(mon, db.agentes, db.config).get(fraude[0].agenteId)!
     expect(fila.porTipo.get(fraude[0].tipoLlamada)!.n).toBeGreaterThan(0)
+  })
+})
+
+describe('réplica del colaborador', () => {
+  it('lista los rubros en No cumple, registra la réplica y la respuesta del analista con bitácora', () => {
+    let db = base()
+    const ev = evaluacion(db, '2026-10-05')
+    db = op(db, 'evaluacion.guardar', ev)
+    const guardada = db.evaluaciones.find((e) => e.id === ev.id)!
+    const disputables = rubrosDisputables(retro(guardada), db.evaluaciones, db.catalogo.items)
+    const fallados = Object.entries(guardada.respuestas).filter(([k, r]) => r === 'N' && k in guardada.pesos).map(([k]) => k)
+    expect(disputables.map((r) => r.item).sort()).toEqual(fallados.sort())
+    expect(disputables.every((r) => r.topico && r.folio === guardada.folio)).toBe(true)
+
+    const replica = { estado: 'pendiente' as const, firmante: 'colaborador', nombre: 'Ejecutivo', rubros: [{ evaluacionId: guardada.id, item: fallados[0] }], motivo: 'Sí seleccioné la casilla correcta', fecha: '2026-10-06T10:00:00.000Z' }
+    db = op(db, 'documento.guardar', { ...retro(guardada), replica })
+    const doc = db.documentos[0]
+    expect(doc.replica?.estado).toBe('pendiente')
+    expect(db.actividad.some((a) => a.accion === 'Réplica registrada')).toBe(true)
+    expect(calcularAlertas(db, derivarPlanes(db, HOY), HOY).some((a) => a.id === `replica:${doc.id}`)).toBe(true)
+
+    db = op(db, 'documento.replica', { id: doc.id, estado: 'aceptada', justificacion: 'Revisé la grabación y tiene razón' })
+    const respondida = db.documentos.find((d) => d.id === doc.id)!
+    expect(respondida.replica?.estado).toBe('aceptada')
+    expect(respondida.replica?.respuesta?.justificacion).toBe('Revisé la grabación y tiene razón')
+    expect(respondida.replica?.rubros).toEqual(replica.rubros)
+    expect(db.actividad.some((a) => a.accion === 'Réplica aceptada')).toBe(true)
+    expect(calcularAlertas(db, derivarPlanes(db, HOY), HOY).some((a) => a.id === `replica:${doc.id}`)).toBe(false)
+  })
+
+  it('ignora respuestas con un estado inválido', () => {
+    let db = base()
+    const ev = evaluacion(db, '2026-10-05')
+    db = op(db, 'evaluacion.guardar', ev)
+    db = op(db, 'documento.guardar', { ...retro(db.evaluaciones.find((e) => e.id === ev.id)!), replica: { estado: 'pendiente', firmante: 'colaborador', nombre: 'X', rubros: [], motivo: 'No estoy de acuerdo', fecha: '2026-10-06T10:00:00.000Z' } })
+    db = op(db, 'documento.replica', { id: db.documentos[0].id, estado: 'borrada', justificacion: 'x' })
+    expect(db.documentos[0].replica?.estado).toBe('pendiente')
   })
 })

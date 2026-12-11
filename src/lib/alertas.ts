@@ -4,8 +4,10 @@ import { fechaFeedback, limiteFeedback, tieneHallazgo } from './plans'
 import { planSemanal } from './muestreo'
 import { calcularKpis } from './kpis'
 import { camposFaltantes, estadoFirmas, NOMBRE_DOC } from '../documents/reglas'
+import { firmanteDe } from '../shared/firmantes.js'
 import { claveMes, diaLocal, diasEntre, fechaCorta, fechaMedia, sumarDias } from './dates'
 import { nombreCorto, num } from './format'
+
 
 export type Gravedad = 'alta' | 'media' | 'baja'
 export type CategoriaAlerta = 'planes' | 'feedback' | 'firmas' | 'auditorias' | 'bases' | 'kpis' | 'calibracion' | 'ingresos' | 'datos'
@@ -40,6 +42,7 @@ export const NOMBRE_CATEGORIA: Record<CategoriaAlerta, string> = {
 const ORDEN_GRAVEDAD: Record<Gravedad, number> = { alta: 0, media: 1, baja: 2 }
 export const DIAS_CALIBRACION = 15
 const DIAS_FEEDBACK = 30
+const DIAS_AVISO_FIRMA = 3
 
 function enDias(d: number): string {
   if (d === 0) return 'hoy'
@@ -118,6 +121,38 @@ export function calcularAlertas(db: DB, derivados: Derivados, hoy: string, ahora
   const evPorId = new Map(db.evaluaciones.map((e) => [e.id, e]))
   for (const d of db.documentos) {
     if (d.anulado) continue
+    if (d.replica?.estado === 'pendiente') {
+      const n = d.replica.rubros.length
+      add({
+        id: `replica:${d.id}`,
+        gravedad: 'alta',
+        categoria: 'firmas',
+        titulo: `Réplica pendiente de respuesta · ${nombreCorto(d.agenteNombre)}`,
+        detalle: `${NOMBRE_DOC[d.tipo]} ${d.folio}: no está de acuerdo con ${n} rubro${n === 1 ? '' : 's'}. Acéptala o recházala con una justificación.`,
+        fecha: diaLocal(d.replica.fecha),
+        destino: { tipo: 'panel', panel: 'doc', id: d.id },
+        accion: 'Responder réplica',
+      })
+    }
+
+
+ for (const [clave, firma] of Object.entries(d.firmas ?? {})) {
+      if (firma?.via !== 'enlace') continue
+      const hace = diasEntre(diaLocal(firma.fecha), hoy)
+      if (hace > DIAS_AVISO_FIRMA) continue
+      const rol = firmanteDe(d.tipo, clave)?.corto ?? clave
+      add({
+        id: `firma-enlace:${d.id}:${clave}`,
+        gravedad: firma.comentario ? 'media' : 'baja',
+        categoria: 'firmas',
+        titulo: `${nombreCorto(firma.nombre)} (${rol.toLowerCase()}) firmó por enlace${firma.comentario ? ' y dejó un comentario' : ''}`,
+        detalle: `${NOMBRE_DOC[d.tipo]} ${d.folio}, ${enDias(-hace)}${firma.metodo === 'imagen' ? ' (imagen subida)' : ''}.${firma.comentario ? ` Comentario: "${firma.comentario.slice(0, 160)}"` : ''}`,
+        fecha: diaLocal(firma.fecha),
+        destino: { tipo: 'panel', panel: 'doc', id: d.id },
+        accion: 'Ver documento',
+      })
+    }
+
     const f = estadoFirmas(d)
     if (f.completo) continue
     const ev = evPorId.get(d.evaluacionId)

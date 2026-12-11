@@ -7,7 +7,7 @@ export interface Ruta {
   paneles: { tipo: TipoPanel; id: string }[]
 }
 
-export type TipoPanel = 'ev' | 'ag' | 'plan' | 'doc' | 'an' | 'alertas'
+export type TipoPanel = 'ev' | 'ag' | 'plan' | 'doc' | 'an' | 'alertas' | 'rep'
 
 function leer(): Ruta {
   const h = window.location.hash.replace(/^#\/?/, '')

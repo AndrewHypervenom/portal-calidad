@@ -154,6 +154,9 @@ export interface Firma {
   nombre: string
   img: string
   fecha: string
+  via?: 'enlace'
+  metodo?: 'dibujo' | 'imagen' | 'guardada'
+  comentario?: string
 }
 
 export interface Documento {
@@ -161,14 +164,31 @@ export interface Documento {
   folio: string
   tipo: TipoDoc
   evaluacionId: string
+  evaluacionesExtra?: string[]
   agenteId: string
   agenteNombre: string
   campos: Record<string, string>
   firmas: Record<string, Firma>
   anulado?: boolean
+  replica?: Replica
   creadoEn: string
   actualizadoEn: string
   creadoPor: string
+}
+
+export interface RubroReplica {
+  evaluacionId: string
+  item: string
+}
+
+export interface Replica {
+  estado: 'pendiente' | 'aceptada' | 'rechazada'
+  firmante: string
+  nombre: string
+  rubros: RubroReplica[]
+  motivo: string
+  fecha: string
+  respuesta?: { por: string; fecha: string; justificacion: string }
 }
 
 export interface ParametroDef {
@@ -329,6 +349,7 @@ export type OpName =
   | 'seguimiento.actualizar'
   | 'documento.guardar'
   | 'documento.eliminar'
+  | 'documento.replica'
   | 'agente.guardar'
   | 'agente.eliminar'
   | 'analista.guardar'

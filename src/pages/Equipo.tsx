@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Download, Search, Users } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, Download, Search, Users } from 'lucide-react'
 import type { Agente, Canal } from '../lib/types'
 import { useVista } from '../lib/vista'
 import { abrirPanel, ir, setParams, useRuta } from '../lib/router'
@@ -16,6 +16,14 @@ import { Avatar, Boton, Entrada, NivelBadge, Puntaje, SemaforoPill, Segmentado, 
 type Vista = 'resumen' | 'errores' | 'cedulas'
 type Orden = 'nombre' | 'n' | 'promedio' | 'criticos' | 'semaforo'
 const ORDEN_SEM: Record<EstadoAgente, number> = { rojo: 0, amarillo: 1, verde: 2, 'sin-dato': 3 }
+
+const TARJETAS_SEM: { valor: EstadoAgente | 'todos'; etiqueta: string; ayuda: string; color?: string }[] = [
+  { valor: 'todos', etiqueta: 'Todos', ayuda: 'ejecutivos activos' },
+  { valor: 'rojo', etiqueta: 'Bajo o crítico', ayuda: 'requieren intervención', color: 'var(--bad)' },
+  { valor: 'amarillo', etiqueta: 'En riesgo', ayuda: 'cerca de la meta', color: 'var(--warn)' },
+  { valor: 'verde', etiqueta: 'En meta', ayuda: 'cumplen la meta', color: 'var(--good)' },
+  { valor: 'sin-dato', etiqueta: 'Sin evaluar', ayuda: 'en las últimas 4 semanas', color: 'var(--ink-3)' },
+]
 
 export function Equipo() {
   const ruta = useRuta()
@@ -48,17 +56,28 @@ function Ejecutivos() {
   const q = ruta.params.get('q') ?? ''
   const vista = (ruta.params.get('vista') ?? 'resumen') as Vista
   const [orden, setOrden] = useState<{ campo: Orden; desc: boolean }>({ campo: 'semaforo', desc: false })
+  const [verSinEvaluaciones, setVerSinEvaluaciones] = useState(false)
   const filasMap = useMemo(() => porAgente(evals, db.agentes, cfg), [evals, db.agentes, cfg])
   const semanas = rango.mes ? Array.from({ length: semanaDelMes(ultimoDiaMes(rango.mes)) }, (_, i) => i + 1) : []
 
-  const lista = useMemo(() => {
+  const todos = useMemo(() => {
     const n = normalizar(q)
     const ids = new Set([...agentesCanal.filter((a) => a.activo).map((a) => a.id), ...filasMap.keys()])
     let l = [...ids]
       .map((id) => ({ agente: agentesCanal.find((a) => a.id === id) ?? filasMap.get(id)?.agente, fila: filasMap.get(id), s: semaforos.get(id) }))
       .filter((x): x is { agente: Agente; fila: FilaAgente | undefined; s: ReturnType<typeof semaforos.get> } => !!x.agente && (canal === 'todos' || x.agente.canal === canal))
-    if (sem !== 'todos') l = l.filter((x) => (x.s?.estado ?? 'sin-dato') === sem)
     if (n) l = l.filter((x) => normalizar(`${x.agente.nombre} ${x.agente.id} ${x.agente.proceso}`).includes(n))
+    return l
+  }, [agentesCanal, filasMap, semaforos, q, canal])
+
+  const conteoSem = useMemo(() => {
+    const c: Record<EstadoAgente | 'todos', number> = { todos: todos.length, rojo: 0, amarillo: 0, verde: 0, 'sin-dato': 0 }
+    for (const x of todos) c[x.s?.estado ?? 'sin-dato']++
+    return c
+  }, [todos])
+
+  const lista = useMemo(() => {
+    let l = sem === 'todos' ? todos.slice() : todos.filter((x) => (x.s?.estado ?? 'sin-dato') === sem)
     const dir = orden.desc ? -1 : 1
     l.sort((a, b) => {
       switch (orden.campo) {
@@ -75,7 +94,10 @@ function Ejecutivos() {
       }
     })
     return l
-  }, [agentesCanal, filasMap, semaforos, sem, q, orden, canal])
+  }, [todos, sem, orden])
+
+  const sinEvaluaciones = lista.filter((x) => !x.fila)
+  const visibles = verSinEvaluaciones || sinEvaluaciones.length === lista.length ? lista : lista.filter((x) => x.fila)
 
   const exportar = () => {
     const filas = lista.map(({ agente, fila, s }) => {
@@ -102,8 +124,8 @@ function Ejecutivos() {
     void exportarLibro(`ejecutivos-${rango.etiqueta.toLowerCase().replace(/\s+/g, '-')}`, [{ nombre: 'Ejecutivos', filas }])
   }
 
-  const th = (campo: Orden, texto: string, clase = '') => (
-    <th className={cx('px-3 pb-2 font-medium', clase)}>
+  const th = (campo: Orden, texto: string, clase = '', ancho?: number) => (
+    <th className={cx('px-3 pb-2 font-medium whitespace-nowrap', clase)} style={ancho ? { width: ancho } : undefined}>
       <button onClick={() => setOrden((o) => ({ campo, desc: o.campo === campo ? !o.desc : campo !== 'nombre' && campo !== 'semaforo' }))} className="inline-flex items-center gap-1 hover:text-ink">
         {texto}
         {orden.campo === campo && (orden.desc ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />)}
@@ -113,21 +135,29 @@ function Ejecutivos() {
 
   return (
     <>
+      <div className="mb-4" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(170px, 100%), 1fr))', gap: 12 }}>
+        {TARJETAS_SEM.map((t) => {
+          const activo = sem === t.valor
+          return (
+            <button
+              key={t.valor}
+              onClick={() => setParams({ sem: t.valor === 'todos' || activo ? null : t.valor })}
+              aria-pressed={activo}
+              className={cx('card flex flex-col items-start gap-1 p-4 text-left transition-shadow hover:bg-hover', activo && 'ring-2 ring-ink')}
+            >
+              <span className="flex items-center gap-2 text-[12.5px] font-medium text-ink-2">
+                {t.color && <span className="size-2.5 rounded-full" style={{ background: t.color }} />}
+                {t.etiqueta}
+              </span>
+              <span className="text-[28px] leading-none font-semibold tabular">{num(conteoSem[t.valor])}</span>
+              <span className="text-[12px] text-ink-3">{t.ayuda}</span>
+            </button>
+          )
+        })}
+      </div>
+
       <Tarjeta className="mb-4 p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Entrada prefijo={<Search className="size-4" />} placeholder="Buscar ejecutivo o ID…" value={q} onChange={(e) => setParams({ q: e.target.value })} className="min-w-[200px] flex-1" />
-          <Segmentado<EstadoAgente | 'todos'>
-            tam="sm"
-            valor={sem}
-            onChange={(v) => setParams({ sem: v === 'todos' ? null : v })}
-            opciones={[
-              { valor: 'todos', etiqueta: 'Todos' },
-              { valor: 'rojo', etiqueta: 'Bajo' },
-              { valor: 'amarillo', etiqueta: 'En riesgo' },
-              { valor: 'verde', etiqueta: 'En meta' },
-              { valor: 'sin-dato', etiqueta: 'Sin evaluar' },
-            ]}
-          />
           <Segmentado<Vista>
             tam="sm"
             valor={vista}
@@ -138,8 +168,9 @@ function Ejecutivos() {
               { valor: 'cedulas', etiqueta: 'Por cédula' },
             ]}
           />
+          <Entrada prefijo={<Search className="size-4" />} placeholder="Buscar ejecutivo o ID…" value={q} onChange={(e) => setParams({ q: e.target.value })} className="min-w-[200px] flex-1" />
           <Boton tam="sm" icono={<Download className="size-4" />} onClick={exportar}>
-            Excel
+            Exportar a Excel
           </Boton>
         </div>
       </Tarjeta>
@@ -155,21 +186,25 @@ function Ejecutivos() {
               <thead>
                 <tr className="text-left text-[12px] text-ink-2">
                   {th('nombre', 'Ejecutivo', 'pl-5')}
-                  {th('n', 'Eval.', 'text-right')}
-                  {th('promedio', 'Promedio')}
-                  <th className="px-3 pb-2 font-medium">Tendencia</th>
+                  {th('n', 'Eval.', 'text-right', 70)}
+                  {th('promedio', 'Promedio', '', 110)}
+                  <th className="px-3 pb-2 font-medium whitespace-nowrap" style={{ width: 180 }}>
+                    Tendencia
+                  </th>
                   {semanas.map((s) => (
-                    <th key={s} className="px-2 pb-2 text-center font-medium">
+                    <th key={s} className="px-1 pb-2 text-center font-medium whitespace-nowrap" style={{ width: 60 }}>
                       Sem {s}
                     </th>
                   ))}
-                  {th('criticos', 'Críticos', 'text-right')}
-                  {th('semaforo', 'Semáforo 4 sem.')}
-                  <th className="px-3 pr-5 pb-2 font-medium">Plan</th>
+                  {th('criticos', 'Críticos', 'text-right', 84)}
+                  {th('semaforo', 'Semáforo 4 sem.', '', 160)}
+                  <th className="px-3 pr-5 pb-2 font-medium whitespace-nowrap" style={{ width: 72 }}>
+                    Plan
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {lista.map(({ agente, fila, s }) => {
+                {visibles.map(({ agente, fila, s }) => {
                   const plan = nivelVigente(derivados.planes, agente.id)
                   return (
                     <tr key={agente.id} onClick={() => abrirPanel('ag', agente.id)} className="cursor-pointer border-t border-line transition-colors hover:bg-hover">
@@ -186,14 +221,12 @@ function Ejecutivos() {
                       </td>
                       <td className="px-3 py-2 text-right tabular">{fila?.n ?? 0}</td>
                       <td className="px-3 py-2">{fila ? <Puntaje valor={fila.promedio} meta={cfg.meta} umbral={cfg.umbralRojo} /> : <span className="text-ink-3">—</span>}</td>
-                      <td className="w-[110px] px-3 py-2">{fila && fila.n > 1 ? <Sparkline valores={fila.evals.map((e) => e.puntaje)} color={colorPuntaje(fila.promedio, false, cfg.meta, cfg.umbralRojo)} alto={24} /> : null}</td>
+                      <td className="px-3 py-2" style={{ width: 180 }}>{fila && fila.n > 1 ? <Sparkline valores={fila.evals.map((e) => e.puntaje)} color={colorPuntaje(fila.promedio, false, cfg.meta, cfg.umbralRojo)} alto={24} /> : null}</td>
                       {semanas.map((sm) => {
                         const v = fila?.porSemana.get(sm)
                         return (
                           <td key={sm} className="px-1 py-2 text-center">
-                            {v === undefined ? (
-                              <span className="text-ink-3">·</span>
-                            ) : (
+                            {v === undefined ? null : (
                               <span className="inline-block min-w-[46px] rounded-[7px] px-1.5 py-0.5 text-[12px] font-semibold tabular" style={{ background: `color-mix(in srgb, ${colorPuntaje(v, false, cfg.meta, cfg.umbralRojo)} 16%, transparent)` }}>
                                 {pctCorto(v)}
                               </span>
@@ -212,8 +245,14 @@ function Ejecutivos() {
               </tbody>
             </table>
           </div>
+          {sinEvaluaciones.length > 0 && sinEvaluaciones.length < lista.length && (
+            <button onClick={() => setVerSinEvaluaciones((v) => !v)} className="flex w-full items-center justify-center gap-1.5 border-t border-line px-5 py-3 text-[13px] font-medium text-accent-ink hover:bg-hover">
+              <ChevronDown className={cx('size-4 transition-transform', verSinEvaluaciones && 'rotate-180')} />
+              {verSinEvaluaciones ? 'Ocultar' : 'Mostrar'} {num(sinEvaluaciones.length)} ejecutivos sin evaluaciones en el periodo
+            </button>
+          )}
           <p className="border-t border-line px-5 py-3 text-[12px] text-ink-3">
-            {num(lista.length)} ejecutivos · celdas de semana = promedio de esa semana · semáforo: últimas 4 semanas y críticos del mes.
+            {num(visibles.length)} de {num(lista.length)} ejecutivos · celdas de semana = promedio de esa semana · semáforo: últimas 4 semanas y críticos del mes.
           </p>
         </Tarjeta>
       ) : vista === 'errores' ? (
@@ -392,6 +431,20 @@ function MapaErrores({ canal, lista }: { canal: Canal; lista: { agente: Agente; 
 function Analistas() {
   const { db, evals, rango, cfg } = useVista()
   const filas = useMemo(() => porAnalista(evals, db.analistas), [evals, db.analistas])
+  const replicas = useMemo(() => {
+    const enPeriodo = new Map(evals.map((e) => [e.id, e.analistaId]))
+    const m = new Map<string, { total: number; aceptadas: number; pendientes: number }>()
+    for (const d of db.documentos) {
+      const analistaId = d.replica && !d.anulado ? enPeriodo.get(d.evaluacionId) : undefined
+      if (!analistaId) continue
+      const r = m.get(analistaId) ?? { total: 0, aceptadas: 0, pendientes: 0 }
+      r.total++
+      if (d.replica!.estado === 'aceptada') r.aceptadas++
+      if (d.replica!.estado === 'pendiente') r.pendientes++
+      m.set(analistaId, r)
+    }
+    return m
+  }, [db.documentos, evals])
   const equipo = promedio(evals.map((e) => e.puntaje))
   const hoy = hoyIso()
   const habiles = rango.desde > '2000' ? diasHabiles(rango.desde, rango.hasta < hoy ? rango.hasta : hoy) : 0
@@ -415,7 +468,8 @@ function Analistas() {
               <th className="px-3 pb-2 text-right font-medium">Vs. equipo</th>
               <th className="px-3 pb-2 text-right font-medium">Inbound</th>
               <th className="px-3 pb-2 text-right font-medium">Monitoreo</th>
-              <th className="px-5 pb-2 text-right font-medium">Críticos detectados</th>
+              <th className="px-3 pb-2 text-right font-medium">Críticos detectados</th>
+              <th className="px-5 pb-2 text-right font-medium" title="Réplicas de colaboradores: aceptadas / recibidas (pendientes)">Réplicas</th>
             </tr>
           </thead>
           <tbody>
@@ -436,7 +490,19 @@ function Analistas() {
                 <td className="px-3 py-2.5 text-right tabular text-ink-2">{a.promedio !== null && equipo !== null ? deltaPts(a.promedio - equipo) : '—'}</td>
                 <td className="px-3 py-2.5 text-right tabular">{a.porCanal.Inbound}</td>
                 <td className="px-3 py-2.5 text-right tabular">{a.porCanal.Monitoreo}</td>
-                <td className="px-5 py-2.5 text-right tabular">{a.criticos}</td>
+                <td className="px-3 py-2.5 text-right tabular">{a.criticos}</td>
+                <td className="px-5 py-2.5 text-right tabular whitespace-nowrap">
+                  {(() => {
+                    const r = replicas.get(a.analista.id)
+                    if (!r) return <span className="text-ink-3">—</span>
+                    return (
+                      <span title={`${r.aceptadas} aceptadas de ${r.total} recibidas${r.pendientes ? `, ${r.pendientes} pendientes` : ''}`}>
+                        {r.aceptadas}/{r.total}
+                        {r.pendientes > 0 && <span className="ml-1 text-[11.5px] font-semibold text-warn-ink">({r.pendientes} pend.)</span>}
+                      </span>
+                    )
+                  })()}
+                </td>
               </tr>
             ))}
           </tbody>

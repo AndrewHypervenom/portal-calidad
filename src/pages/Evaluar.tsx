@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleSlash, ClipboardCheck, Info, RotateCcw, ShieldAlert, Sparkles, X } from 'lucide-react'
 import type { Agente, Canal, Evaluacion, Resp } from '../lib/types'
-import { useDb, store } from '../lib/store'
+import { useAnalistaPropio, useDb, useDbCompleta, store } from '../lib/store'
+import { useDerivados } from '../lib/vista'
 import { usePrefs } from '../lib/prefs'
 import { abrirPanel, ir, setParams, useRuta } from '../lib/router'
 import { bloquesDeCedula, cedulaPorId, cedulasDeCanal, etiquetaTipo, type GrupoBloque, type ItemCompleto } from '../lib/catalog'
@@ -111,7 +112,9 @@ export function Evaluar() {
   const ruta = useRuta()
   const editarId = ruta.sub
   const evEditar = editarId ? db.evaluaciones.find((e) => e.id === editarId) : undefined
-  const analistaDefecto = db.analistas.find((a) => a.id === prefs.analistaId && a.activo)?.id ?? ''
+  const completa = useDbCompleta()
+  const propio = useAnalistaPropio()
+  const analistaDefecto = propio ?? db.analistas.find((a) => a.id === prefs.analistaId && a.activo)?.id ?? ''
 
   const [b, setB] = useState<Borrador>(() => {
     if (evEditar) return desdeEvaluacion(evEditar)
@@ -120,7 +123,7 @@ export function Evaluar() {
     const ag = agenteParam ? db.agentes.find((a) => a.id === agenteParam) : undefined
     if (ag) return borradorVacio(analistaDefecto, ag.canal, { agenteId: ag.id, proceso: ag.canal === 'Inbound' ? 'Inbound' : procesoMonitoreo(ag) })
     const guardado = leerBorrador()
-    if (guardado && (borradorConDatos(guardado) || !canalParam)) return { ...guardado, analistaId: guardado.analistaId || analistaDefecto }
+    if (guardado && (borradorConDatos(guardado) || !canalParam)) return { ...guardado, analistaId: propio ?? (guardado.analistaId || analistaDefecto) }
     return borradorVacio(analistaDefecto, canalParam)
   })
   const [guardando, setGuardando] = useState(false)
@@ -190,10 +193,11 @@ export function Evaluar() {
 
   const historial = useMemo(() => {
     if (!agente) return []
-    return db.evaluaciones
+    return completa.evaluaciones
       .filter((e) => e.agenteId === agente.id && e.id !== b.id)
       .sort((x, y) => y.fechaEvaluacion.localeCompare(x.fechaEvaluacion) || y.creadoEn.localeCompare(x.creadoEn))
-  }, [db.evaluaciones, agente, b.id])
+  }, [completa.evaluaciones, agente, b.id])
+  const historialPropio = useMemo(() => (propio === null ? historial : historial.filter((e) => e.analistaId === propio)), [historial, propio])
 
   const reincidencias = useMemo(() => {
     const r = new Map<string, number>()
@@ -417,7 +421,7 @@ export function Evaluar() {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Campo etiqueta="Ejecutivo evaluado" className="md:col-span-2" error={intento && !agente ? 'Elige al ejecutivo' : undefined}>
                 <SelectorAgente agentes={db.agentes} valor={b.agenteId} onChange={elegirAgente} canal={b.canal && !b.agenteId ? b.canal : null} autoFocus={!b.agenteId && !evEditar} ultimos={ultimas} />
-                {agente && <ContextoAgente agenteId={agente.id} historial={historial} />}
+                {agente && <ContextoAgente agenteId={agente.id} historial={historialPropio} />}
               </Campo>
               {!agente && (
                 <Campo etiqueta="Canal" className="md:col-span-2">
@@ -479,8 +483,8 @@ export function Evaluar() {
                   <Entrada placeholder="12045512" value={b.idCaso} onChange={(e) => set({ idCaso: e.target.value })} />
                 </Campo>
               </div>
-              <Campo etiqueta="Analista de calidad">
-                <Selector value={b.analistaId} onChange={(e) => set({ analistaId: e.target.value })}>
+              <Campo etiqueta="Analista de calidad" ayuda={propio !== null ? 'Tus evaluaciones quedan a tu nombre.' : undefined}>
+                <Selector value={b.analistaId} disabled={propio !== null} onChange={(e) => set({ analistaId: e.target.value })}>
                   <option value="">Elegir…</option>
                   {db.analistas
                     .filter((a) => a.activo || a.id === b.analistaId)
@@ -670,11 +674,12 @@ function Chip({ activo, onClick, children, titulo }: { activo: boolean; onClick:
 
 function ContextoAgente({ agenteId, historial }: { agenteId: string; historial: Evaluacion[] }) {
   const db = useDb()
+  const derivados = useDerivados()
   const ultimas = historial.slice(0, 4)
-  const plan = useMemo(() => {
-    const d = derivarPlanes(db, hoyIso())
-    return d.planes.find((p) => p.ev.agenteId === agenteId && ['pendiente', 'verificacion', 'vencido'].includes(p.estado))
-  }, [db, agenteId])
+  const plan = useMemo(
+    () => derivados.planes.find((p) => p.ev.agenteId === agenteId && ['pendiente', 'verificacion', 'vencido'].includes(p.estado)),
+    [derivados, agenteId],
+  )
   if (!ultimas.length) return <p className="mt-1.5 text-[12px] text-ink-3">Primera evaluación registrada para este ejecutivo.</p>
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-2">

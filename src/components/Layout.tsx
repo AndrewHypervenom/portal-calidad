@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Bell, CalendarDays, Check, ChevronDown, Laptop, Moon, MoreHorizontal, Plus, Search, Sun } from 'lucide-react'
+import { Bell, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Laptop, LogOut, Moon, MoreHorizontal, Plus, Search, Sun } from 'lucide-react'
 import { useRuta, ir, enlace, abrirPanel } from '../lib/router'
 import { useStore } from '../lib/store'
 import { setPrefs, temaEfectivo, usePrefs, type Tema } from '../lib/prefs'
@@ -8,8 +8,11 @@ import { claveTexto, mesesConDatos, type FiltroCanal, type Periodo } from '../li
 import { claveMes, hoyIso, nombreMesCapital } from '../lib/dates'
 import { num } from '../lib/format'
 import { planAbierto } from '../lib/plans'
-import { PAGINAS } from './navegacion'
-import { Popover, OpcionMenu, TituloMenu } from './Popover'
+import { PAGINAS, paginasPara } from './navegacion'
+import { cerrarSesion, useSesion } from '../lib/sesion'
+import { NOMBRE_ROL } from '../lib/usuarios'
+import { Popover, OpcionMenu } from './Popover'
+import { MiPerfil } from './MiPerfil'
 import { Avatar, Boton, Entrada, Segmentado, Tecla, cx } from './ui'
 
 export const PAGINAS_CON_FILTROS = new Set(['inicio', 'evaluaciones', 'equipo', 'seguimiento', 'analisis'])
@@ -40,6 +43,7 @@ function useConteoPlanes() {
 
 function BarraLateral() {
   const ruta = useRuta()
+  const { perfil } = useSesion()
   const { abiertos, vencidos } = useConteoPlanes()
   return (
     <aside className="zona-marca fixed inset-y-0 left-0 z-30 hidden w-[72px] flex-col border-r border-line md:flex xl:w-[248px] no-imprimir">
@@ -56,7 +60,7 @@ function BarraLateral() {
       <div className="linea-marca mx-5 hidden h-[2px] rounded-full xl:block" aria-hidden />
       <p className="hidden px-5 pt-2.5 pb-3 text-[11.5px] font-medium tracking-[0.01em] text-ink-2 xl:block">Calidad · Prevención de Fraudes</p>
       <nav className="mt-2 flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 xl:mt-0" aria-label="Secciones">
-        {PAGINAS.map((p) => {
+         {paginasPara(perfil?.rol).map((p) => {
           const activo = ruta.pagina === p.id
           const badge = p.id === 'seguimiento' ? (vencidos ? { n: vencidos, rojo: true } : abiertos ? { n: abiertos, rojo: false } : null) : null
           return (
@@ -95,9 +99,10 @@ function BarraLateral() {
 }
 
 function PieLateral() {
-  const { db, conexion, modo } = useStore()
+  const { conexion, modo } = useStore()
+  const { perfil } = useSesion()
   const prefs = usePrefs()
-  const analista = db?.analistas.find((a) => a.id === prefs.analistaId)
+  const [verPerfil, setVerPerfil] = useState(false)
   const estado =
     modo === 'local'
       ? { color: 'bg-ink-3', texto: 'Modo local · solo este navegador' }
@@ -106,60 +111,24 @@ function PieLateral() {
         : { color: 'bg-warn', texto: 'Reconectando…' }
   return (
     <div className="flex flex-col gap-2 border-t border-line p-3">
-      <Popover
-        alinear="inicio"
-        ancho={270}
-        className="w-full"
-        disparador={(abierto, alternar) => (
-          <button
-            onClick={alternar}
-            aria-expanded={abierto}
-            className={cx('flex w-full items-center justify-center gap-2.5 rounded-[10px] p-1.5 text-left transition-colors hover:bg-hover xl:justify-start', abierto && 'bg-hover')}
-            title="Analista que usa este equipo"
-          >
-            {analista ? (
-              <Avatar nombre={analista.nombre} tam={32} />
-            ) : (
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-fill text-[13px] font-semibold text-ink-2">?</span>
-            )}
-            <span className="hidden min-w-0 flex-1 xl:block">
-              <span className="block truncate text-[13px] font-semibold">{analista?.corto ?? (prefs.analistaId === 'consulta' ? 'Solo consulta' : 'Elige tu nombre')}</span>
-              <span className="block truncate text-[11.5px] text-ink-2">{analista ? 'Analista de calidad' : 'Toca para elegir tu nombre'}</span>
-            </span>
-            <ChevronDown className={cx('hidden size-4 shrink-0 text-ink-3 transition-transform xl:block', abierto && 'rotate-180')} />
-          </button>
-        )}
-      >
-        {(cerrar) => (
-          <>
-            <TituloMenu>¿Quién usa este equipo?</TituloMenu>
-            {db?.analistas
-              .filter((a) => a.activo)
-              .map((a) => (
-                <OpcionMenu
-                  key={a.id}
-                  activo={a.id === prefs.analistaId}
-                  onClick={() => {
-                    setPrefs({ analistaId: a.id })
-                    cerrar()
-                  }}
-                >
-                  {a.nombre}
-                </OpcionMenu>
-              ))}
-            <div className="my-1 h-px bg-line" />
-            <OpcionMenu
-              activo={prefs.analistaId === 'consulta'}
-              onClick={() => {
-                setPrefs({ analistaId: 'consulta' })
-                cerrar()
-              }}
-            >
-              Solo consulta
-            </OpcionMenu>
-          </>
-        )}
-      </Popover>
+      <div className="flex flex-col items-center gap-2 rounded-[10px] p-1.5 xl:flex-row xl:gap-2.5">
+        <button onClick={() => setVerPerfil(true)} title="Mi perfil" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left hover:bg-hover">
+          <Avatar nombre={perfil?.nombre ?? '?'} tam={32} />
+          <span className="hidden min-w-0 flex-1 xl:block">
+            <span className="block truncate text-[13px] font-semibold">{perfil?.nombre}</span>
+            <span className="block truncate text-[11.5px] text-ink-2">{perfil ? NOMBRE_ROL[perfil.rol] : ''}</span>
+          </span>
+        </button>
+        <button
+          onClick={() => void cerrarSesion()}
+          title="Cerrar sesión"
+          aria-label="Cerrar sesión"
+          className="inline-flex rounded-lg p-1.5 text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+        >
+          <LogOut className="size-4" />
+        </button>
+      </div>
+      {verPerfil && <MiPerfil onCerrar={() => setVerPerfil(false)} />}
       <div className="hidden xl:block">
         <Segmentado<Tema>
           completo
@@ -208,21 +177,49 @@ export function BotonAlertas() {
 
 const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 
+const ATAJOS: { p: Periodo; t: string }[] = [
+  { p: { tipo: 'semana', desplazamiento: 0 }, t: 'Esta semana' },
+  { p: { tipo: 'semana', desplazamiento: -1 }, t: 'Semana anterior' },
+  { p: { tipo: 'dias', dias: 30 }, t: 'Últimos 30 días' },
+  { p: { tipo: 'dias', dias: 90 }, t: 'Últimos 90 días' },
+  { p: { tipo: 'anio', anio: Number(hoyIso().slice(0, 4)) }, t: `Año ${hoyIso().slice(0, 4)}` },
+  { p: { tipo: 'todo' }, t: 'Todo' },
+]
+
+function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cx('h-7 rounded-full px-3 text-[12.5px] font-medium transition-colors', activo ? 'bg-accent text-on-accent' : 'bg-fill-2 text-ink hover:bg-fill')}
+    >
+      {children}
+    </button>
+  )
+}
+
 export function FiltroPeriodo({ compacto }: { compacto?: boolean }) {
   const { db, rango } = useVista()
   const prefs = usePrefs()
-  const [desde, setDesde] = useState(rango.desde.length === 10 && rango.desde > '2000' ? rango.desde : hoyIso())
-  const [hasta, setHasta] = useState(rango.hasta < '2999' ? rango.hasta : hoyIso())
-  const meses = mesesConDatos(db.evaluaciones)
-  const actual = claveMes(hoyIso())
-  if (!meses.includes(actual)) meses.unshift(actual)
-  const conteo = (m: string) => db.evaluaciones.filter((e) => e.fechaEvaluacion.startsWith(m)).length
+  const hoy = hoyIso()
+  const actual = claveMes(hoy)
+  const [desde, setDesde] = useState(rango.desde.length === 10 && rango.desde > '2000' ? rango.desde : hoy)
+  const [hasta, setHasta] = useState(rango.hasta < '2999' ? rango.hasta : hoy)
+  const [anio, setAnio] = useState(Number((rango.mes ?? actual).slice(0, 4)))
+  const conteo = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const e of db.evaluaciones) m.set(e.fechaEvaluacion.slice(0, 7), (m.get(e.fechaEvaluacion.slice(0, 7)) ?? 0) + 1)
+    return m
+  }, [db.evaluaciones])
+  const anios = mesesConDatos(db.evaluaciones).map((m) => Number(m.slice(0, 4)))
+  const primerAnio = Math.min(Number(actual.slice(0, 4)), ...anios)
+  const ultimoAnio = Number(actual.slice(0, 4))
   const elegir = (p: Periodo) => setPrefs({ periodo: claveTexto(p) })
   const clave = prefs.periodo
+  const mesActivo = (m: string) => clave === `mes:${m}` || (clave === '' && rango.mes === m)
   return (
     <Popover
       alinear="fin"
-      ancho={290}
+      ancho={312}
       disparador={(abierto, alternar) => (
         <button
           onClick={alternar}
@@ -238,51 +235,77 @@ export function FiltroPeriodo({ compacto }: { compacto?: boolean }) {
       )}
     >
       {(cerrar) => (
-        <>
-          <TituloMenu>Mes</TituloMenu>
-          {meses.slice(0, 12).map((m) => (
-            <OpcionMenu
-              key={m}
-              activo={clave === `mes:${m}` || (clave === '' && rango.mes === m)}
-              detalle={num(conteo(m))}
-              onClick={() => {
-                elegir({ tipo: 'mes', mes: m })
-                cerrar()
-              }}
-            >
-              {nombreMesCapital(m)}
-            </OpcionMenu>
-          ))}
-          <div className="my-1 h-px bg-line" />
-          {[
-            { p: { tipo: 'dias', dias: 30 } as Periodo, t: 'Últimos 30 días' },
-            { p: { tipo: 'dias', dias: 90 } as Periodo, t: 'Últimos 90 días' },
-            { p: { tipo: 'anio', anio: Number(hoyIso().slice(0, 4)) } as Periodo, t: `Año ${hoyIso().slice(0, 4)}` },
-            { p: { tipo: 'todo' } as Periodo, t: 'Todo el historial' },
-          ].map((x) => (
-            <OpcionMenu
-              key={x.t}
-              activo={clave === claveTexto(x.p)}
-              onClick={() => {
-                elegir(x.p)
-                cerrar()
-              }}
-            >
-              {x.t}
-            </OpcionMenu>
-          ))}
-          <div className="my-1 h-px bg-line" />
-          <TituloMenu>Rango personalizado</TituloMenu>
-          <div className="flex items-center gap-1.5 px-2 pb-2">
-            <Entrada type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="h-8 px-2 text-[12.5px]" aria-label="Desde" />
-            <span className="text-ink-3">–</span>
-            <Entrada type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="h-8 px-2 text-[12.5px]" aria-label="Hasta" />
+        <div className="flex flex-col gap-3 p-2">
+          <div className="flex flex-wrap gap-1.5">
+            {ATAJOS.map((x) => (
+              <Chip
+                key={x.t}
+                activo={clave === claveTexto(x.p)}
+                onClick={() => {
+                  elegir(x.p)
+                  cerrar()
+                }}
+              >
+                {x.t}
+              </Chip>
+            ))}
           </div>
-          <div className="px-2 pb-1">
+
+          <div className="h-px bg-line" />
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <button onClick={() => setAnio(anio - 1)} disabled={anio <= primerAnio} className="flex size-7 items-center justify-center rounded-full text-ink-2 hover:bg-hover disabled:opacity-30" aria-label="Año anterior">
+                <ChevronLeft className="size-4" />
+              </button>
+              <span className="text-[13px] font-semibold tabular">{anio}</span>
+              <button onClick={() => setAnio(anio + 1)} disabled={anio >= ultimoAnio} className="flex size-7 items-center justify-center rounded-full text-ink-2 hover:bg-hover disabled:opacity-30" aria-label="Año siguiente">
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {MESES_CORTOS.map((nombre, i) => {
+                const m = `${anio}-${String(i + 1).padStart(2, '0')}`
+                const n = conteo.get(m) ?? 0
+                const futuro = m > actual
+                const activo = mesActivo(m)
+                return (
+                  <button
+                    key={m}
+                    disabled={futuro}
+                    onClick={() => {
+                      elegir({ tipo: 'mes', mes: m })
+                      cerrar()
+                    }}
+                    title={`${nombreMesCapital(m)} · ${num(n)} evaluaciones`}
+                    className={cx(
+                      'flex h-11 flex-col items-center justify-center rounded-[10px] text-[12.5px] transition-colors disabled:opacity-30',
+                      activo ? 'bg-accent text-on-accent' : n ? 'bg-fill-2 text-ink hover:bg-fill' : 'text-ink-3 hover:bg-hover',
+                      m === actual && !activo && 'ring-1 ring-accent ring-inset',
+                    )}
+                  >
+                    <span className="font-medium">{nombre}</span>
+                    {n > 0 && <span className={cx('text-[10.5px] tabular', activo ? 'opacity-90' : 'text-ink-2')}>{num(n)}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="h-px bg-line" />
+
+          <div>
+            <p className="mb-1.5 text-[12px] font-medium text-ink-2">Rango personalizado</p>
+            <div className="grid grid-cols-[48px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
+              <label htmlFor="periodo-desde" className="text-[12px] text-ink-2">Desde</label>
+              <Entrada id="periodo-desde" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} className="h-8 min-w-0 px-2 text-[12.5px]" />
+              <label htmlFor="periodo-hasta" className="text-[12px] text-ink-2">Hasta</label>
+              <Entrada id="periodo-hasta" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} className="h-8 min-w-0 px-2 text-[12.5px]" />
+            </div>
             <Boton
               tam="sm"
-              variante="tinte"
-              className="w-full"
+              variante={clave.startsWith('rango:') ? 'primario' : 'tinte'}
+              className="mt-2 w-full"
               disabled={!desde || !hasta || hasta < desde}
               onClick={() => {
                 elegir({ tipo: 'rango', desde, hasta })
@@ -292,7 +315,7 @@ export function FiltroPeriodo({ compacto }: { compacto?: boolean }) {
               <Check className="size-3.5" /> Aplicar rango
             </Boton>
           </div>
-        </>
+        </div>
       )}
     </Popover>
   )
@@ -367,8 +390,10 @@ function BarraSuperior({ onBuscar }: { onBuscar: () => void }) {
 
 function BarraInferior() {
   const ruta = useRuta()
-  const principales = PAGINAS.filter((p) => p.movil)
-  const resto = PAGINAS.filter((p) => !p.movil)
+  const { perfil } = useSesion()
+  const visibles = paginasPara(perfil?.rol)
+  const principales = visibles.filter((p) => p.movil)
+  const resto = visibles.filter((p) => !p.movil)
   return (
     <nav className="material fixed inset-x-0 bottom-0 z-30 flex border-t border-line pb-[env(safe-area-inset-bottom)] md:hidden no-imprimir" aria-label="Secciones">
       {principales.map((p) => {

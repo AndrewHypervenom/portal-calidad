@@ -13,7 +13,7 @@ import { semaforoDe } from '../src/lib/scoring'
 import { sumarDias } from '../src/lib/dates'
 import type { Canal, Causa, DB, Evaluacion } from '../src/lib/types'
 
-const seed = JSON.parse(readFileSync(new URL('../public/seed.json', import.meta.url), 'utf8'))
+const seed = JSON.parse(readFileSync(new URL('./fixtures/seed-pruebas.json', import.meta.url), 'utf8'))
 const db: DB = crearDbDesdeSeed(seed, '2026-10-02T12:00:00.000Z')
 
 const RAIZ = new URL('../../', import.meta.url)

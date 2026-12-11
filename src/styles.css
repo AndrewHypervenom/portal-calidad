@@ -155,6 +155,11 @@
 }
 
 @layer base {
+thead th {
+  padding-top: 14px;
+  vertical-align: bottom;
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   text-rendering: optimizeLegibility;

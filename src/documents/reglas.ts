@@ -1,4 +1,5 @@
-import type { Documento, Evaluacion, TipoDoc } from '../lib/types'
+import type { Documento, Evaluacion, RubroReplica, TipoDoc } from '../lib/types'
+import { firmasCompletas, obligatorios } from '../shared/firmantes.js'
 
 export const NOMBRE_DOC: Record<TipoDoc, string> = {
   retro: 'Formato de Retroalimentación',
@@ -8,32 +9,9 @@ export const NOMBRE_DOC: Record<TipoDoc, string> = {
 
 export const NOMBRE_DOC_CORTO: Record<TipoDoc, string> = { retro: 'Retro', carta: 'Carta', acta: 'Acta' }
 
-export interface Firmante {
-  id: string
-  etiqueta: string
-  campoNombre: string
-}
-
-export const FIRMANTES: Record<TipoDoc, Firmante[]> = {
-  retro: [
-    { id: 'colaborador', etiqueta: 'Firma del Colaborador', campoNombre: 'agente' },
-    { id: 'supOperaciones', etiqueta: 'Firma del Supervisor de Operaciones', campoNombre: 'supervisor' },
-    { id: 'analista', etiqueta: 'Firma del Analista de Calidad', campoNombre: 'auditor' },
-    { id: 'supCalidad', etiqueta: 'Firma del Supervisor de Calidad', campoNombre: 'supCalidad' },
-  ],
-  carta: [
-    { id: 'supervisor', etiqueta: 'Firma del Supervisor', campoNombre: 'supervisor' },
-    { id: 'analista', etiqueta: 'Firma del Analista de Calidad', campoNombre: 'analista' },
-    { id: 'agente', etiqueta: 'Firma del Asociado / Agente', campoNombre: 'asociado' },
-    { id: 'testigo', etiqueta: 'Testigo', campoNombre: 'testigo' },
-  ],
-  acta: [
-    { id: 'calidad', etiqueta: 'Área de calidad', campoNombre: 'analista' },
-    { id: 'supOperaciones', etiqueta: 'Supervisor de Operaciones', campoNombre: 'supervisor' },
-    { id: 'agente', etiqueta: 'Agente de Operaciones', campoNombre: 'agente' },
-    { id: 'talentoHumano', etiqueta: 'Talento Humano', campoNombre: 'talentoHumano' },
-  ],
-}
+// Los firmantes viven en src/shared/firmantes.js (los comparten el servidor y el reductor)
+export { FIRMANTES } from '../shared/firmantes.js'
+export type { Firmante } from '../shared/firmantes.js'
 
 export interface CampoDoc {
   id: string
@@ -42,6 +20,8 @@ export interface CampoDoc {
   ayuda?: string
   opciones?: string[]
   tipo?: 'time'
+  delColaborador?: boolean
+  siempre?: boolean
 }
 
 export const CAMPOS: Record<TipoDoc, CampoDoc[]> = {
@@ -57,12 +37,12 @@ export const CAMPOS: Record<TipoDoc, CampoDoc[]> = {
     { id: 'calificacion', etiqueta: 'Calificación' },
     { id: 'criterios', etiqueta: 'Criterios de la auditoría', multilinea: true },
     { id: 'areas', etiqueta: 'Áreas de oportunidad', multilinea: true },
-    { id: 'compromiso', etiqueta: 'Compromiso del agente', multilinea: true },
-    { id: 'porQue', etiqueta: '¿Por qué se generó este error en el proceso?', multilinea: true },
-    { id: 'desconocia', etiqueta: '¿Desconocía esta información?', opciones: ['Sí', 'No'], ayuda: 'Si responde “Sí”, la causa raíz sugerida es SABER.' },
+    { id: 'compromiso', etiqueta: 'Compromiso del agente', multilinea: true, delColaborador: true },
+    { id: 'porQue', etiqueta: '¿Por qué se generó este error en el proceso?', multilinea: true, delColaborador: true },
+    { id: 'desconocia', etiqueta: '¿Desconocía esta información?', opciones: ['Sí', 'No'], ayuda: 'Si responde “Sí”, la causa raíz sugerida es SABER.', delColaborador: true },
     { id: 'supervisor', etiqueta: 'Supervisor de operaciones' },
     { id: 'supCalidad', etiqueta: 'Supervisor de calidad' },
-    { id: 'cc', etiqueta: 'C.C.' },
+    { id: 'cc', etiqueta: 'C.C. del colaborador', delColaborador: true, siempre: true },
   ],
   carta: [
     { id: 'fecha', etiqueta: 'Fecha de implementación' },
@@ -91,18 +71,61 @@ export const CAMPOS: Record<TipoDoc, CampoDoc[]> = {
   ],
 }
 
-export function camposFaltantes(doc: Documento, ev?: Evaluacion): { id: string; etiqueta: string }[] {
+export interface RubroDisputable extends RubroReplica {
+  folio: string
+  topico: string
+}
+
+export function evaluacionesDelDocumento(doc: Documento) {
+  return [doc.evaluacionId, ...(doc.evaluacionesExtra ?? [])]
+}
+
+export function rubrosDisputables(doc: Documento, evaluaciones: Evaluacion[], items: Record<string, { topico: string }>): RubroDisputable[] {
+  const ids = new Set(evaluacionesDelDocumento(doc))
+  return evaluaciones
+    .filter((e) => ids.has(e.id))
+    .flatMap((e) =>
+      Object.entries(e.respuestas)
+        .filter(([k, r]) => r === 'N' && k in e.pesos)
+        .map(([item]) => ({ evaluacionId: e.id, item, folio: e.folio, topico: items[item]?.topico ?? item })),
+    )
+}
+
+export const MIN_MOTIVO_REPLICA = 10
+
+export const FIRMANTE_QUE_RESPONDE: Partial<Record<TipoDoc, string>> = { retro: 'colaborador' }
+
+const PREFIJO_COMPROMISO = /^\s*me comprometo a\.*\s*/i
+
+function conHallazgo(ev?: Evaluacion) {
+  return ev ? Object.entries(ev.respuestas).some(([k, r]) => r === 'N' && k in ev.pesos) : true
+}
+
+export function preguntasColaborador(doc: Documento, ev?: Evaluacion): CampoDoc[] {
+  if (doc.tipo !== 'retro') return []
+  const hallazgo = conHallazgo(ev)
+  return CAMPOS.retro.filter((c) => c.delColaborador && (c.siempre || hallazgo))
+}
+
+export function normalizarRespuesta(c: CampoDoc, valor: string) {
+  const v = (valor ?? '').trim()
+  return c.id === 'cc' ? v.replace(/[.\s-]/g, '') : v
+}
+
+export function respuestaValida(c: CampoDoc, valor: string) {
+  const v = normalizarRespuesta(c, valor)
+  if (c.id === 'cc') return /^\d{5,12}$/.test(v)
+  if (c.opciones) return c.opciones.includes(v)
+  if (c.id === 'compromiso') return !!v.replace(PREFIJO_COMPROMISO, '').trim()
+  return !!v
+}
+
+export function camposFaltantes(doc: Documento, _ev?: Evaluacion): { id: string; etiqueta: string }[] {
   const c = doc.campos
   const vacio = (k: string) => !(c[k] ?? '').trim()
   const faltan: { id: string; etiqueta: string }[] = []
   const falta = (id: string, etiqueta: string) => faltan.push({ id, etiqueta })
   if (doc.tipo === 'retro') {
-    const conHallazgo = ev ? Object.entries(ev.respuestas).some(([k, r]) => r === 'N' && k in ev.pesos) : true
-    if (conHallazgo) {
-      if (!(c.compromiso ?? '').replace(/^\s*me comprometo a\.*\s*/i, '').trim()) falta('compromiso', 'Compromiso del agente')
-      if (vacio('porQue')) falta('porQue', '¿Por qué se generó este error?')
-      if (vacio('desconocia')) falta('desconocia', '¿Desconocía esta información?')
-    }
     if (vacio('supervisor')) falta('supervisor', 'Supervisor de operaciones')
   } else if (doc.tipo === 'carta') {
     if (vacio('incumplimientos')) falta('incumplimientos', 'Incumplimientos identificados')
@@ -118,7 +141,7 @@ export function camposFaltantes(doc: Documento, ev?: Evaluacion): { id: string; 
 }
 
 export function estadoFirmas(doc: Documento): { firmadas: number; total: number; completo: boolean } {
-  const total = FIRMANTES[doc.tipo].length
-  const firmadas = FIRMANTES[doc.tipo].filter((f) => doc.firmas?.[f.id]).length
-  return { firmadas, total, completo: firmadas === total }
+  const requeridos = obligatorios(doc.tipo)
+  const firmadas = requeridos.filter((f) => doc.firmas?.[f.id]).length
+  return { firmadas, total: requeridos.length, completo: firmasCompletas(doc.tipo, doc.firmas) }
 }

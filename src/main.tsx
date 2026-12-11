@@ -3,13 +3,15 @@ import { createRoot } from 'react-dom/client'
 import './styles.css'
 import { App } from './App'
 import { aplicarTema } from './lib/prefs'
-import { store } from './lib/store'
+import { FirmaPublica } from './pages/FirmaPublica'
 
 aplicarTema()
-void store.iniciar()
+
+
+const tokenFirma = /^#\/firmar\/([A-Za-z0-9_-]+)/.exec(window.location.hash)?.[1]
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {tokenFirma ? <FirmaPublica token={tokenFirma} /> : <App />}
   </StrictMode>,
 )

@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CircleSlash, FileSpreadsheet, MessageSquareText, Pencil, Printer, ShieldAlert, Trash2, X } from 'lucide-react'
-import { useDb, store } from '../lib/store'
+import { useDb, useDbCompleta, store } from '../lib/store'
 import { abrirPanel, cerrarPanel, ir } from '../lib/router'
 import { bloquesDeCedula, cedulaPorId } from '../lib/catalog'
 import { calificarEvaluacion, semaforoDe, etiquetaResultado } from '../lib/scoring'
-import { derivarPlanes, fechaFeedback, limiteFeedback, tieneHallazgo } from '../lib/plans'
+import { derivarPlanes, evaluacionesDeDoc, fechaFeedback, limiteFeedback, tieneHallazgo } from '../lib/plans'
 import { historialDe } from '../lib/actividad'
 import { diaLocal, fechaHora, fechaLarga, fechaMedia, hoyIso } from '../lib/dates'
 import { duracion, pct } from '../lib/format'
@@ -23,7 +23,8 @@ export function PanelEvaluacion({ id, profundidad, arriba }: { id: string; profu
   const ev = db.evaluaciones.find((e) => e.id === id)
   const [soloFallas, setSoloFallas] = useState(false)
   const [imprimiendo, setImprimiendo] = useState(false)
-  const derivados = useMemo(() => derivarPlanes(db, hoyIso()), [db])
+  const completa = useDbCompleta()
+  const derivados = useMemo(() => derivarPlanes(completa, hoyIso()), [completa])
   if (!ev)
     return (
       <Hoja titulo="Evaluación no encontrada" onCerrar={cerrarPanel} profundidad={profundidad} arriba={arriba}>
@@ -35,7 +36,7 @@ export function PanelEvaluacion({ id, profundidad, arriba }: { id: string; profu
   const calif = calificarEvaluacion(ev, db.catalogo)
   const info = derivados.info.get(ev.id)
   const plan = derivados.planPorEval.get(ev.id)
-  const docs = db.documentos.filter((d) => d.evaluacionId === ev.id)
+  const docs = db.documentos.filter((d) => evaluacionesDeDoc(d).includes(ev.id))
   const bloques = bloquesDeCedula(db.catalogo, ev.cedulaId)
   const semaforo = semaforoDe(ev.puntaje, ev.critico, cfg)
   const agente = db.agentes.find((a) => a.id === ev.agenteId)
@@ -151,6 +152,25 @@ export function PanelEvaluacion({ id, profundidad, arriba }: { id: string; profu
       </Seccion>
 
       <Seccion titulo="Retroalimentación y documentos">
+        {docs
+          .filter((d) => d.replica && !d.anulado)
+          .map((d) => (
+            <button
+              key={`replica-${d.id}`}
+              onClick={() => abrirPanel('doc', d.id)}
+              className={cx('mb-2 flex w-full items-center justify-between gap-3 rounded-[14px] px-4 py-3 text-left', d.replica!.estado === 'pendiente' ? 'bg-warn-soft' : 'bg-surface-2/70')}
+            >
+              <span className="min-w-0">
+                <span className="block text-[13.5px] font-medium">
+                  {d.replica!.estado === 'pendiente' ? 'Réplica pendiente de respuesta' : d.replica!.estado === 'aceptada' ? 'Réplica aceptada' : 'Réplica rechazada'}
+                </span>
+                <span className="block truncate text-[12px] text-ink-2">
+                  {d.folio} · no está de acuerdo con {d.replica!.rubros.length} rubro{d.replica!.rubros.length === 1 ? '' : 's'}
+                </span>
+              </span>
+              <span className="shrink-0 text-[12.5px] font-medium text-accent-ink">{d.replica!.estado === 'pendiente' ? 'Responder' : 'Ver'}</span>
+            </button>
+          ))}
         <Grupo>
           {docs.map((d) => (
             <FilaDocumento key={d.id} doc={d} />

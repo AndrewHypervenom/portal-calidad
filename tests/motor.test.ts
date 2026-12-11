@@ -7,7 +7,7 @@ import { aplicar, crearDbDesdeSeed } from '../src/shared/reducer.js'
 import { semanaDelMes } from '../src/lib/dates'
 import type { DB, Evaluacion, Resp } from '../src/lib/types'
 
-const seed = JSON.parse(readFileSync(new URL('../public/seed.json', import.meta.url), 'utf8'))
+const seed = JSON.parse(readFileSync(new URL('./fixtures/seed-pruebas.json', import.meta.url), 'utf8'))
 const db: DB = crearDbDesdeSeed(seed, '2026-10-02T12:00:00.000Z')
 
 describe('calificación igual a los Excel', () => {
